@@ -40,7 +40,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 |---|---|---|
 | M1 | **Código duplicado** en lugar de reutilizar lo que ya existe | Funciones casi idénticas en varios archivos, helpers repetidos |
 | M2 | **Sobreingeniería**: capas, interfaces y fábricas sin necesidad | Un `UserServiceFactoryProvider` para un CRUD; archivos partidos sin cohesión («Modular Mirage») |
-| M3 | **Código muerto** o sin usar | Funciones, imports y variables que nadie llama |
+| M3 | **Código muerto** o sin usar | Funciones, clases e imports que nadie usa; código después de `return`/`raise` (el escáner lo detecta en Python, JS/TS y PHP) |
 | M4 | **Comentarios que repiten el código** o que narran lo que hizo la IA | `// increment i by 1`, `# Added error handling as requested` |
 | M5 | **Ignorar las convenciones del proyecto** | Otro estilo, otra librería u otra estructura distintos de los del repo |
 | M6 | **Placeholders en producción** | `// TODO: implement`, `pass`, `return []` como relleno, datos de ejemplo |

@@ -478,6 +478,168 @@ def css_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+# ---------- Código muerto (M3) ----------
+# Heurístico y conservador: un nombre cuenta como usado si aparece en cualquier
+# otro sitio de los archivos escaneados (incluidos comentarios y HTML). Escanea
+# el proyecto entero para que las referencias entre archivos cuenten.
+
+JS_EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"}
+DEAD_FIX_FN = "Bórrala si no se usa; si es API pública o la llama un framework, márcala con anti-slop: ignore"
+DEAD_FIX_IMPORT = "Borra el import"
+JS_FN_DEF = re.compile(
+    r"^[ \t]*(?:async[ \t]+)?function\*?[ \t]+([A-Za-z_$][\w$]*)[ \t]*\("
+    r"|^[ \t]*(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]*)?"
+    r"(?:function\b|\([^()]*\)[ \t]*=>|[A-Za-z_$][\w$]*[ \t]*=>)", re.M)
+JS_IMPORT = re.compile(r"^[ \t]*import[ \t]+(?!type\b)(.+?)[ \t]+from[ \t]+['\"][^'\"]+['\"]", re.M)
+PHP_FN_DEF = re.compile(r"^[ \t]*(?:(?:public|private|protected|static|final|abstract)[ \t]+)*"
+                        r"function[ \t]+&?([A-Za-z_]\w*)[ \t]*\(", re.M)
+PHP_MAGIC = {"__construct", "__destruct", "__get", "__set", "__call", "__callStatic", "__toString",
+             "__invoke", "__isset", "__unset", "__sleep", "__wakeup", "__serialize",
+             "__unserialize", "__clone", "__debugInfo", "__set_state"}
+PY_SKIP_FN = re.compile(r"^(?:__\w+__|test_\w*|setUp\w*|tearDown\w*|main)$")
+
+
+def line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def word_counter(texts: dict[str, str]):
+    """Cuenta apariciones de un nombre como palabra en todos los archivos (con caché)."""
+    joined = "\n".join(texts.values())
+    cache: dict[str, int] = {}
+
+    def count(name: str) -> int:
+        if name not in cache:
+            cache[name] = len(re.findall(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", joined))
+        return cache[name]
+    return count
+
+
+def ignored(text: str, line: int) -> bool:
+    lines = text.splitlines()
+    return 0 < line <= len(lines) and IGNORE_MARK in lines[line - 1]
+
+
+def python_dead_code(path: str, text: str, count) -> list[dict]:
+    import ast
+    out = []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return out
+    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    used |= {n.value.id for n in ast.walk(tree)
+             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
+    in_all = set(re.findall(r"['\"](\w+)['\"]", text)) if "__all__" in text else set()
+    is_init = os.path.basename(path) == "__init__.py"
+
+    # Imports sin usar (en __init__.py suelen ser reexportaciones)
+    if not is_init:
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+                    continue
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    name = alias.asname or alias.name.split(".")[0]
+                    if name not in used and name not in in_all and not ignored(text, node.lineno):
+                        out.append(finding(path, node.lineno, "M3", "baja",
+                                           f"Import sin usar: {name}", DEAD_FIX_IMPORT))
+
+    # Funciones y clases de nivel superior que nadie referencia
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.decorator_list or PY_SKIP_FN.match(node.name) or node.name in in_all:
+                continue  # los decoradores (rutas, tareas, fixtures) las usan
+            if count(node.name) <= 1 and not ignored(text, node.lineno):
+                kind = "Clase" if isinstance(node, ast.ClassDef) else "Función"
+                out.append(finding(path, node.lineno, "M3", "baja",
+                                   f"{kind} que nadie usa: {node.name}", DEAD_FIX_FN))
+
+    # Código inalcanzable: sentencias tras return/raise/continue/break en el mismo bloque
+    terminators = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if not isinstance(block, list):
+                continue
+            for i, stmt in enumerate(block[:-1]):
+                if isinstance(stmt, terminators):
+                    nxt = block[i + 1]
+                    if not ignored(text, nxt.lineno):
+                        out.append(finding(path, nxt.lineno, "M3", "media",
+                                           "Código inalcanzable (después de return/raise/break/continue)",
+                                           "Bórralo o corrige el flujo"))
+                    break
+    return out
+
+
+def js_dead_code(path: str, text: str, count) -> list[dict]:
+    out = []
+    # Imports sin usar en este archivo
+    for m in JS_IMPORT.finditer(text):
+        clause = m.group(1)
+        names = []
+        default = re.match(r"\s*([A-Za-z_$][\w$]*)\s*(?:,|$)", clause)
+        if default:
+            names.append(default.group(1))
+        ns = re.search(r"\*\s+as\s+([A-Za-z_$][\w$]*)", clause)
+        if ns:
+            names.append(ns.group(1))
+        braces = re.search(r"\{([^}]*)\}", clause)
+        if braces:
+            for part in braces.group(1).split(","):
+                part = part.strip()
+                if not part or part.startswith("type "):
+                    continue
+                names.append(re.split(r"\s+as\s+", part)[-1].strip())
+        rest = text[:m.start()] + text[m.end():]
+        line = line_of(text, m.start())
+        for name in names:
+            if name in ("React", "h") and re.search(r"<[A-Za-z]", rest):
+                continue  # JSX con runtime clásico necesita React/h en el ámbito
+            if name and not re.search(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", rest) \
+                    and not ignored(text, line):
+                out.append(finding(path, line, "M3", "baja", f"Import sin usar: {name}", DEAD_FIX_IMPORT))
+    # Funciones no exportadas que nadie referencia
+    for m in JS_FN_DEF.finditer(text):
+        name = m.group(1) or m.group(2)
+        line = line_of(text, m.start())
+        line_text = text.splitlines()[line - 1]
+        if re.match(r"\s*export\b", line_text):
+            continue  # API del módulo o la usa el framework
+        if count(name) <= 1 and not ignored(text, line):
+            out.append(finding(path, line, "M3", "baja", f"Función que nadie usa: {name}", DEAD_FIX_FN))
+    return out
+
+
+def php_dead_code(path: str, text: str, count) -> list[dict]:
+    out = []
+    for m in PHP_FN_DEF.finditer(text):
+        name = m.group(1)
+        if name in PHP_MAGIC:
+            continue
+        line = line_of(text, m.start())
+        if count(name) <= 1 and not ignored(text, line):
+            out.append(finding(path, line, "M3", "baja", f"Función que nadie usa: {name}()", DEAD_FIX_FN))
+    return out
+
+
+def dead_code_checks(texts: dict[str, str]) -> list[dict]:
+    count = word_counter(texts)
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        if ext == ".py":
+            out.extend(python_dead_code(path, text, count))
+        elif ext in JS_EXTS:
+            out.extend(js_dead_code(path, text, count))
+        elif ext == ".php":
+            out.extend(php_dead_code(path, text, count))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Escáner de malas prácticas de código generado por IA")
     ap.add_argument("paths", nargs="+")
@@ -494,6 +656,7 @@ def main() -> int:
     front_texts = {k: v for k, v in texts.items() if is_front(k)}
     findings.extend(project_checks(front_texts))
     findings.extend(css_checks(front_texts))
+    findings.extend(dead_code_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

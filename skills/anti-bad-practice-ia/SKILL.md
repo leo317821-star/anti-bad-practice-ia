@@ -57,7 +57,7 @@ Si el proyecto ya tiene un sistema de diseño o tokens, **úsalos** y no invente
    ```bash
    python scripts/scan.py <ruta-del-proyecto-o-archivo>
    ```
-   (La ruta del script es relativa a la carpeta de esta skill. `--json` para salida en JSON.)
+   (La ruta del script es relativa a la carpeta de esta skill. `--json` para salida en JSON. Pásale la raíz del proyecto: el detector de código muerto necesita ver todos los archivos.)
 2. Recorre [references/checklist.md](references/checklist.md). Corrige todo lo que falle o justifícalo por escrito.
 3. Si puedes, abre la página en el navegador y prueba con teclado (Tab, Enter, Esc) y en móvil (375 px).
 
