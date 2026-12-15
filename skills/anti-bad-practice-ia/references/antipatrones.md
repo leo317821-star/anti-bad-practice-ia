@@ -68,4 +68,6 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | F16 | **Scroll horizontal en móvil** | `width: 100vw`, anchos fijos en `px`, URLs largas que no parten |
 | F17 | **Zoom bloqueado** | `user-scalable=no` o `maximum-scale=1` en el viewport |
 
+> ♿ Los fallos de accesibilidad más allá de estos (div con role, ARIA rota, botones de icono sin nombre, encabezados, `lang` y `title`, modales, anuncios, widgets a medida, formularios, multimedia) están en [accesibilidad.md](accesibilidad.md), códigos W1–W16.
+
 > ⚠️ Accesibilidad: además de ser mala práctica, los sitios sin accesibilidad pueden acarrear sanciones legales (thoughtbot, «Your vibe coded website is going to get you fined»).

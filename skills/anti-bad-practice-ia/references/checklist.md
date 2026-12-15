@@ -109,6 +109,24 @@ Detalle en [seguridad-frontend.md](seguridad-frontend.md).
 - [ ] Scripts de terceros empaquetados o con SRI; CSP estricta y cabeceras de seguridad.
 - [ ] Sin *source maps* públicos ni datos sensibles en la URL o en `console.log`.
 
+## Accesibilidad
+Detalle en [accesibilidad.md](accesibilidad.md). Objetivo: WCAG 2.2 AA.
+
+- [ ] Elementos nativos antes que ARIA; ningún `div`/`span` con `role="button"` o `role="link"`.
+- [ ] Todos los botones y enlaces tienen nombre accesible (los de icono, `aria-label`); `aria-hidden` nunca en algo enfocable; los `id` que usa ARIA existen.
+- [ ] `<html lang>` con el idioma real y un `<title>` único por página (también al cambiar de ruta en la SPA).
+- [ ] Un `<h1>` por página y encabezados sin saltos; `<header>`, `<nav>`, `<main>`, `<footer>` y enlace «Saltar al contenido».
+- [ ] Ningún `tabindex` positivo; el orden de tabulación sigue el orden visual.
+- [ ] Modales con `<dialog>`/`showModal()` o una librería accesible: cierran con `Escape` y devuelven el foco.
+- [ ] Cambios dinámicos (ruta, resultados, carrito, errores) anunciados con el foco o `role="status"`.
+- [ ] Widgets a medida según la WAI-ARIA APG (`aria-expanded`, `aria-selected`, flechas del teclado).
+- [ ] `<label>` visible en cada campo (no solo `placeholder`), `fieldset`/`legend` en grupos y `autocomplete` en datos personales.
+- [ ] `alt` útiles (no «imagen», ni el nombre del archivo); iconos decorativos con `aria-hidden`.
+- [ ] Nada suena solo; carruseles con pausa; vídeos con subtítulos.
+- [ ] Arrastrar, gestos y CAPTCHA tienen alternativa; el inicio de sesión permite pegar y usar el gestor de contraseñas.
+- [ ] Tablas de datos con `<caption>` y `<th scope>`.
+- [ ] Probado solo con teclado, con un lector de pantalla (NVDA/Narrador, VoiceOver o TalkBack), al 200 % de zoom y a 320 px; axe en los tests.
+
 ## Legal (antes de publicar)
 Detalle en [legal.md](legal.md). No es asesoría jurídica: depende del país.
 

@@ -3,7 +3,8 @@
 
 Busca dos tipos de problemas:
   * Frontend: señales de UI "AI slop" y fallos funcionales o de accesibilidad
-    (códigos V*, E*, F* de references/antipatrones.md).
+    (códigos V*, E*, F* de references/antipatrones.md y W* de
+    references/accesibilidad.md).
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -158,6 +159,39 @@ LINE_RULES = [
     Rule("F13", "baja", "Texto de enlace o botón genérico",
          "Verbo + objeto, o el destino del enlace («Ver precios», «Reservar cita»)",
          r(r">\s*(?:haz\s+)?(?:clic|click)\s+(?:aqu[ií]|here)\s*<|>\s*(?:leer|saber|ver)\s+m[aá]s\s*<|>\s*(?:read|learn)\s+more\s*<|>\s*here\s*<")),
+    # --- Accesibilidad (references/accesibilidad.md) ---
+    Rule("W1", "media", "Elemento nativo reinventado con div/span y role",
+         "Usa el elemento nativo: <button>, <a href>, <input type=\"checkbox\">…",
+         r(r"""<(?:div|span|li|p|section)\b[^>]*\brole\s*=\s*["'{]*(?:button|link|checkbox|radio|switch|tab)\b""")),
+    Rule("W2", "alta", "aria-hidden=\"true\" en un elemento enfocable",
+         "Nunca ocultes lo enfocable; para ocultarlo a todos, hidden o inert",
+         r(r"""<(?:a|button|input|select|textarea|summary)\b[^>]*\baria-hidden\s*=\s*["'{]*true|\baria-hidden\s*=\s*["'{]*true\b[^>]*\btab[iI]ndex\s*=\s*["'{]*0|\btab[iI]ndex\s*=\s*["'{]*0\b[^>]*\baria-hidden\s*=\s*["'{]*true""")),
+    Rule("W2", "media", "role=\"presentation\"/\"none\" en un elemento interactivo",
+         "Quita el rol: anula la semántica del control",
+         r(r"""<(?:a|button|input|select|textarea)\b[^>]*\brole\s*=\s*["']?(?:presentation|none)\b""")),
+    Rule("W3", "alta", "Botón o enlace sin nombre accesible (vacío o solo icono)",
+         "Texto visible, texto .sr-only o aria-label; el icono con aria-hidden=\"true\"",
+         r(r"""<(button|a)\b(?![^>]*\b(?:aria-label|aria-labelledby|title)\s*=)[^>]*>\s*(?:<i\b[^>]*>\s*</i>\s*|<svg\b(?:(?!<title|</svg>).)*</svg>\s*|<[A-Z]\w*\b[^>]*/>\s*|<img\b(?![^>]*\balt\s*=\s*["'][^"']+["'])[^>]*>\s*)?</\1>""")),
+    Rule("W7", "media", "tabindex positivo (rompe el orden de tabulación)",
+         "Solo tabindex=\"0\" o \"-1\"; ordena el DOM como se lee",
+         r(r"""\btab[iI]ndex\s*=\s*(?:["']\s*|\{\s*)?[1-9]""")),
+    Rule("W11", "media", "Campo con placeholder y sin etiqueta asociada",
+         "<label for> visible (el placeholder no es una etiqueta)",
+         r(r"""<input\b(?![^>]*\b(?:id|aria-label|aria-labelledby)\s*=)(?![^>]*type\s*=\s*["']?(?:hidden|submit|button|image|reset))[^>]*\bplaceholder\s*="""),
+         context=r(r"^(?!.*<label\b)")),
+    Rule("W12", "media", "alt genérico o con el nombre del archivo",
+         "Describe lo que aporta la imagen en ese contexto; alt=\"\" si es decorativa",
+         r(r"""\balt\s*=\s*["'](?:image|imagen|img|photo|foto|picture|pic|logo|icon|icono|banner|graphic|untitled|placeholder|[\w-]+\.(?:png|jpe?g|webp|gif|svg|avif))["']""")),
+    Rule("W12", "baja", "alt que empieza por «imagen de» / «image of»",
+         "Ya se anuncia como imagen: describe directamente el contenido",
+         r(r"""\balt\s*=\s*["'](?:(?:una\s+)?(?:imagen|foto(?:graf[ií]a)?)\s+de|(?:an?\s+)?(?:image|picture|photo)\s+of)\b""")),
+    Rule("W13", "alta", "Audio o vídeo que se reproduce solo con sonido",
+         "autoplay solo con muted y controls; mejor sin autoplay",
+         r(r"""<(?:video|audio)\b(?![^>]*\bmuted\b)[^>]*\bautoplay\b""")),
+    Rule("W13", "baja", "Carrusel con avance automático",
+         "Botón de pausa visible (WCAG 2.2.2) o sin autoplay",
+         r(r"""\bautoplay\s*[:=]\s*(?:\{\s*\{|\{\s*delay|true|\{\s*true)|data-(?:bs-)?ride\s*=\s*["']carousel"""),
+         context=r(r"swiper|carousel|slider|splide|slick|embla|keen", re.IGNORECASE)),
 ]
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐✨]")
@@ -1076,6 +1110,97 @@ def frontsec_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+PAGE_EXTS = {".html", ".htm", ".php"}
+MARKUP_EXTS = {".html", ".htm", ".php", ".jsx", ".tsx", ".vue", ".svelte", ".astro", ".mdx"}
+TEMPLATE_TITLES = re.compile(r"^\s*(?:vite\s*\+\s*\w+(?:\s*\+\s*\w+)?|react\s+app|document|untitled|"
+                             r"create\s+next\s+app|my\s+app|home|index|title|page\s+title|"
+                             r"svelte\s*kit\s+app|astro|nuxt\s+app|vue\s+app|angular\w*)\s*$", re.I)
+SPANISH_WORDS = re.compile(r"\b(?:el|los|las|del|para|con|nuestro|nuestra|nosotros|"
+                           r"contacto|inicio|servicios|también|más|está|qué|cómo)\b", re.I)
+
+
+def a11y_checks(texts: dict[str, str]) -> list[dict]:
+    """Accesibilidad a nivel de archivo o proyecto (W2, W4, W5, W6, W8, W15)."""
+    out = []
+
+    def add(path, text, pos, wid, sev, msg, fix, match=""):
+        n = line_of(text, pos) if pos is not None else 0
+        if not (n and ignored(text, n)):
+            out.append(finding(path, n, wid, sev, msg, fix, match))
+
+    markup = {p: t for p, t in texts.items() if os.path.splitext(p)[1].lower() in MARKUP_EXTS}
+    for path, text in markup.items():
+        ext = os.path.splitext(path)[1].lower()
+        if ext in PAGE_EXTS:
+            # W6: idioma y título de la página
+            html = re.search(r"<html\b[^>]*>", text, re.I)
+            if html:
+                lang = re.search(r"""\blang\s*=\s*["']?([\w-]*)""", html.group(0), re.I)
+                if not lang or not lang.group(1):
+                    add(path, text, html.start(), "W6", "alta", "<html> sin atributo lang",
+                        "<html lang=\"es\"> (o el idioma real de la página)", html.group(0))
+                elif lang.group(1).lower().startswith("en"):
+                    visible = re.sub(r"<script\b.*?</script>|<style\b.*?</style>|<[^>]+>", " ", text, flags=re.I | re.S)
+                    if len(SPANISH_WORDS.findall(visible)) >= 8:
+                        add(path, text, html.start(), "W6", "media",
+                            "lang=\"en\" pero el texto parece en español",
+                            "<html lang=\"es\"> para que el lector de pantalla pronuncie bien", html.group(0))
+            if re.search(r"<head\b", text, re.I):
+                title = re.search(r"<title\b[^>]*>(.*?)</title>", text, re.I | re.S)
+                if not title or not title.group(1).strip():
+                    add(path, text, None, "W6", "media", "La página no tiene <title>",
+                        "Un <title> único y descriptivo por página")
+                elif TEMPLATE_TITLES.match(title.group(1)):
+                    add(path, text, title.start(), "W6", "media",
+                        f"<title> de plantilla: «{title.group(1).strip()}»",
+                        "Un <title> único y descriptivo («Precios – Marca»)", title.group(0))
+            # W4: más de un h1 en la misma página
+            h1s = list(re.finditer(r"<h1\b", text, re.I))
+            if len(h1s) > 1:
+                add(path, text, h1s[1].start(), "W4", "baja", f"{len(h1s)} elementos <h1> en la misma página",
+                    "Un solo <h1> por página; el resto, h2–h6 en orden")
+            # W15: tablas de datos sin encabezados
+            for t in re.finditer(r"<table\b([^>]*)>(.*?)</table>", text, re.I | re.S):
+                if not re.search(r"<th\b", t.group(2), re.I) and "presentation" not in t.group(1):
+                    add(path, text, t.start(), "W15", "baja", "<table> sin celdas <th>",
+                        "<caption> y <th scope=\"col\"> / scope=\"row\"; nunca tablas para maquetar")
+                    break
+        # W4: saltos de nivel en los encabezados (h1 → h3)
+        prev = None
+        for m in re.finditer(r"<h([1-6])\b", text, re.I):
+            lvl = int(m.group(1))
+            if prev is not None and lvl > prev + 1:
+                add(path, text, m.start(), "W4", "baja", f"Salto de encabezado: h{prev} → h{lvl}",
+                    "Niveles en orden sin saltos; el tamaño se ajusta con CSS", m.group(0))
+                break
+            prev = lvl
+        # W2: aria-labelledby / aria-describedby que apuntan a ids que no existen
+        if ext in {".html", ".htm", ".vue", ".svelte", ".astro"}:
+            ids = set(re.findall(r"""\bid\s*=\s*["']([^"'{}$]+)["']""", text))
+            for m in re.finditer(r"""\baria-(?:labelledby|describedby|controls)\s*=\s*["']([^"'{}$]+)["']""", text):
+                missing = [i for i in m.group(1).split() if i not in ids]
+                if missing:
+                    add(path, text, m.start(), "W2", "media",
+                        f"ARIA apunta a un id que no existe: {', '.join(missing)}",
+                        "Cada id referenciado debe existir y ser único", m.group(0))
+        # W8: diálogo a medida sin cierre con Escape ni gestión del foco
+        dlg = re.search(r"""\brole\s*=\s*["'{]*(?:alert)?dialog\b""", text)
+        if dlg and not re.search(r"Escape|\bEsc\b|keyCode\s*===?\s*27|showModal|focus-?trap|FocusTrap|"
+                                 r"@radix-ui|headlessui|react-aria|@ark-ui|\binert\b|bits-ui|melt", text, re.I):
+            add(path, text, dlg.start(), "W8", "media", "Diálogo a medida sin cierre con Escape ni gestión del foco",
+                "<dialog> con showModal(), o una librería accesible; devuelve el foco al cerrar", dlg.group(0))
+    # W5: regiones y enlace de salto (a nivel de proyecto)
+    joined = "\n".join(markup.values())
+    if re.search(r"<(?:nav|header)\b", joined, re.I):
+        if not re.search(r"""<main\b|role\s*=\s*["']main""", joined, re.I):
+            out.append(finding("(proyecto)", 0, "W5", "media", "Hay <nav>/<header> pero ningún <main>",
+                               "Un <main id=\"contenido\"> por página, con <header>, <nav> y <footer>"))
+        if not re.search(r"""href\s*=\s*["']#(?:main|content|contenido|principal)|skip|saltar""", joined, re.I):
+            out.append(finding("(proyecto)", 0, "W5", "baja", "No hay enlace «Saltar al contenido»",
+                               "Primer elemento enfocable: <a href=\"#contenido\"> visible al recibir el foco"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1111,6 +1236,7 @@ def main() -> int:
     findings.extend(logic_checks(texts))
     findings.extend(perf_checks(texts))
     findings.extend(frontsec_checks(texts))
+    findings.extend(a11y_checks(front_texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

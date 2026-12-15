@@ -43,7 +43,7 @@ Los códigos (L1, L2…) sirven para enlazar con el escáner y con la [checklist
 
 | # | Mala práctica | Lo correcto |
 |---|---|---|
-| L14 | **Web inaccesible**: sin teclado, sin `alt`, poco contraste, formularios sin etiqueta. | **WCAG 2.1/2.2 AA** como objetivo (EN 301 549 en la UE). Desde el **28 de junio de 2025**, la Ley de Accesibilidad Europea se aplica a muchos servicios digitales para consumidores, como el comercio electrónico y la banca. En EE. UU. se presentaron **más de 3.100 demandas** por accesibilidad web en tribunales federales en 2025 (+27 %), la mayoría contra tiendas online. Ver F4/F5 en [buenas-practicas.md](buenas-practicas.md). |
+| L14 | **Web inaccesible**: sin teclado, sin `alt`, poco contraste, formularios sin etiqueta. | **WCAG 2.1/2.2 AA** como objetivo (EN 301 549 en la UE). Desde el **28 de junio de 2025**, la Ley de Accesibilidad Europea se aplica a muchos servicios digitales para consumidores, como el comercio electrónico y la banca. En EE. UU. se presentaron **más de 3.100 demandas** por accesibilidad web en tribunales federales en 2025 (+27 %), la mayoría contra tiendas online. Ver F4/F5 en [buenas-practicas.md](buenas-practicas.md) y W1–W16 en [accesibilidad.md](accesibilidad.md). |
 | L15 | **Confiar en un *overlay* de accesibilidad** (un widget que promete arreglarlo todo). | Los *overlays* **no garantizan el cumplimiento**: se siguen demandando webs que los usan, y la FTC multó con 1 M$ a un proveedor (accessiBe) por promesas engañosas. Arregla el código: HTML semántico, contraste, teclado, etiquetas. Publica una **declaración de accesibilidad** con un contacto para avisar de problemas. |
 
 ---

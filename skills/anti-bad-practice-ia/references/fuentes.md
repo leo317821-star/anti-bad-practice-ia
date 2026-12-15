@@ -139,3 +139,13 @@
 - [Polyfill.io JavaScript supply chain attack – BleepingComputer](https://www.bleepingcomputer.com/news/security/polyfillio-javascript-supply-chain-attack-impacts-over-100K-sites/)
 - [HTML5 Security Cheat Sheet – OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html)
 - [Web Frontend Security Cheat Sheet – OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Web_Frontend_Security_Cheat_Sheet.html)
+
+## Accesibilidad (W1–W16)
+- [The WebAIM Million (2026) – WebAIM](https://webaim.org/projects/million/)
+- [Web accessibility is getting worse according to the 2026 WebAIM Million report – Priority Pixels](https://prioritypixels.co.uk/insights/web-accessibility-is-getting-worse-according-to-the-2026-webaim-million-report/)
+- [Human or LLM? A Comparative Study on Accessible Code Generation Capability – arXiv](https://arxiv.org/abs/2503.15885)
+- [Can Vibe Coding Produce Accessible Websites? An Empirical Study on LLM Coding Agents – arXiv](https://arxiv.org/pdf/2611.29822)
+- [ARIA Authoring Practices Guide (APG) – W3C](https://www.w3.org/WAI/ARIA/apg/)
+- [Using ARIA: first rule of ARIA – W3C](https://www.w3.org/TR/using-aria/)
+- [Understanding WCAG 2.2 – W3C](https://www.w3.org/WAI/WCAG22/Understanding/)
+- [Accessible Rich Internet Applications (WAI-ARIA) 1.2 – W3C](https://www.w3.org/TR/wai-aria-1.2/)
