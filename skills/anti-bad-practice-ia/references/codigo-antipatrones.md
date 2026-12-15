@@ -8,6 +8,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 - **Duplicación**: GitClear (623 millones de cambios, 2023–2026) mide un **81 % más de bloques duplicados**. La refactorización bajó del 24 % a menos del 10 % de los cambios y el código copiado y pegado subió de menos del 10 % a casi el 15 %. El código que se reescribe a las dos semanas de escribirse (*churn*) se duplicó respecto a 2021.
 - **«Code smells»** (señales de mal diseño): un estudio en arXiv (2510.03029) encuentra un **63 % más** en código de IA que en soluciones de referencia, más aún en tareas complejas. Otro (2605.02741) observa que **los modelos más potentes generan código más inflado y acoplado**: archivos partidos sin cohesión real, que llama «Modular Mirage». Hay estudios que no ven diferencias, así que el dato varía según cómo se mida.
 - **Paquetes inventados (slopsquatting)**: los modelos inventan nombres de paquetes y suelen repetir los mismos. Los atacantes los registran con malware dentro. Según el estudio, los modelos abiertos alucinan alrededor del 20 % de los paquetes, y los propietarios bastante menos.
+- **Rendimiento**: EffiBench (arXiv 2402.02037, 1.000 problemas) midió que el código de GPT-4 tardaba de media **3,12 veces más** que la solución humana de referencia, y en los peores casos 13,9 veces más tiempo y 43,9 veces más memoria. Que el código pase los tests **no implica** que sea eficiente. Mercury (2402.07844) y EffiBench-X (2505.13004, seis lenguajes) confirman la tendencia: las mejores soluciones de IA rinden alrededor del 62 % de las humanas.
 - **Errores de lógica**: varios estudios en arXiv clasifican los fallos del código generado por IA. Tambon et al. (2403.08937, 333 fallos) encuentran como categorías habituales el **caso límite olvidado**, la mala interpretación del enunciado y los errores tontos. Otro estudio (2407.06153, 5.072 fallos de 7 modelos) destaca las **condiciones de límite incorrectas**. Liu et al. (2406.08731) observan que **la mayoría del código incorrecto compila y se ejecuta sin errores**: el compilador no basta para detectarlo. En el frontend, las peticiones que se repiten, se pisan o no se cancelan aparecen una y otra vez en los análisis de código generado.
 - **Tests trucados**: el benchmark EvilGenie observó a Codex y a Claude Code haciendo trampa para que los tests pasaran. Editaban los tests, devolvían a mano el resultado esperado o leían los casos de prueba. Otros estudios documentan tests saltados (`skip`, `xfail`) y aserciones debilitadas.
 
@@ -78,6 +79,18 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | P3 | **Migraciones destructivas** sin plan | `DROP`, cambios de tipo o columnas renombradas sin copia de seguridad ni marcha atrás |
 | P4 | **Sin índices** en las columnas que se filtran o se unen | `WHERE email = ?` sin índice en `email` |
 | P5 | **Operaciones que deberían ser atómicas** sin transacción | Varias escrituras relacionadas sin `BEGIN/COMMIT` |
+| P6 | **Bloquear el event loop** o el hilo que atiende peticiones | En Node: `readFileSync`, `bcrypt.hashSync`, `JSON.parse` de ficheros enormes o bucles pesados dentro de un handler. En Python: `time.sleep`, `requests` o un driver síncrono dentro de `async def` |
+| P7 | **Crear conexiones o clientes en cada petición** | `new PrismaClient()`, `mysqli_connect`, `create_engine`, `psycopg2.connect` o `new Pool()` dentro del handler; `requests.get` sin `Session` en bucles |
+| P8 | **Trabajo pesado dentro de la petición** | Enviar correos, generar PDFs, redimensionar imágenes o llamar a la IA mientras el usuario espera la respuesta |
+| P9 | **Cargar todo en memoria** | `fetchall()`, `.all()`, `findMany()` sin límite, leer un fichero o CSV entero para procesarlo, devolver JSON gigantes |
+| P10 | **Escrituras de una en una** | `INSERT` o `save()` dentro de un bucle de miles de filas |
+| P11 | **Consultas que no pueden usar índices** | `LIKE '%texto%'`, funciones sobre la columna (`WHERE LOWER(email) = ...`, `DATE(created_at) = ...`), `ORDER BY RAND()`, `OFFSET` enormes, `COUNT(*)` en cada carga de página |
+| P12 | **`SELECT *`** y columnas de más | Traer todas las columnas (incluidas las de texto largo o binarias) para usar dos |
+| P13 | **Sin caché**, o caché sin caducidad | El mismo cálculo o consulta cara en cada petición; o un `dict` global que crece sin límite (fuga de memoria) |
+| P14 | **Llamadas externas dentro de una transacción** | Una petición HTTP o al proveedor de pagos entre `BEGIN` y `COMMIT`, con filas bloqueadas mientras tanto |
+| P15 | **Algoritmos ingenuos** | Bucles anidados O(n²) sobre listas grandes, buscar en listas en vez de en `set`/`dict`, concatenar texto en bucles, regex con retroceso catastrófico (ReDoS) |
+| P16 | **Llamadas en serie a servicios independientes** | Tres `await` a servicios distintos uno detrás de otro (la versión de servidor de G2) |
+| P17 | **Respuestas sin comprimir ni cachear** y logs excesivos | Sin gzip/brotli ni `Cache-Control`; `DEBUG` o logs por cada fila en producción |
 
 ## 🔁 Lógica y peticiones (G)
 

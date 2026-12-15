@@ -19,6 +19,7 @@ Código de salida: 1 si hay hallazgos de severidad alta, 0 en otro caso.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -207,9 +208,30 @@ CODE_RULES = [
          "Tipa correctamente; justifica cada excepción en un comentario",
          re.compile(r"@ts-ignore|@ts-nocheck|\bas\s+any\b|:\s*any\b(?!\w)|#\s*type:\s*ignore(?!\[)")),  # anti-slop: ignore
     # --- Datos ---
-    Rule("P2", "baja", "SELECT * (revisa columnas y paginación)",
-         "Selecciona solo las columnas necesarias y pagina los listados",
+    Rule("P12", "baja", "SELECT * (columnas de más; revisa también la paginación)",
+         "Selecciona solo las columnas necesarias y pagina los listados (P2)",
          r(r"\bSELECT\s+\*\s+FROM\b")),
+    # --- Rendimiento del backend ---
+    Rule("P11", "media", "LIKE con comodín inicial (no puede usar el índice)",
+         "Índice full-text o de trigramas, o un motor de búsqueda",
+         r(r"""\bLIKE\s+(?:['"]%|CONCAT\(\s*['"]%|['"]?\s*%\s*['"]?\s*\|\|)""")),
+    Rule("P11", "media", "ORDER BY RAND()/RANDOM() (ordena toda la tabla)",  # anti-slop: ignore
+         "Elige un ID aleatorio dentro del rango, o TABLESAMPLE",
+         r(r"\bORDER\s+BY\s+RAND(?:OM)?\s*\(\s*\)")),
+    Rule("P11", "baja", "Función sobre la columna en el WHERE (impide usar el índice)",
+         "Índice funcional, o compara con un rango (created_at >= ? AND < ?)",
+         r(r"\bWHERE\s+(?:LOWER|UPPER|DATE|YEAR|MONTH|TRIM|CAST)\s*\(")),
+    Rule("P6", "media", "Operación síncrona que bloquea (Node)",
+         "Versión asíncrona (fs.promises, bcrypt.hash) o worker_threads",
+         r(r"\b(?:readFileSync|writeFileSync|appendFileSync|readdirSync|hashSync|compareSync|genSaltSync|pbkdf2Sync|scryptSync|execSync|spawnSync)\s*\("),
+         context=r(r"^\s{2,}|\t")),
+    Rule("P15", "media", "Regex con cuantificadores anidados (riesgo de ReDoS)",
+         "Reescríbela sin (x+)+ ni (.*)*, o limita la longitud de la entrada",
+         r(r"\([^()]*[+*]\)[+*{]"),
+         context=r(r"\bre\.(?:compile|match|search|fullmatch|findall|sub|split)\(|new\s+RegExp\(|\.(?:test|match|matchAll|replace|split)\(\s*/|=\s*/.+/[gimsuy]*\s*;?\s*$|preg_\w+\(")),
+    Rule("P13", "baja", "Caché sin límite (lru_cache(maxsize=None) / @cache)",
+         "Pon maxsize o una caducidad; si no, crece sin límite",
+         r(r"@(?:functools\.)?lru_cache\(\s*maxsize\s*=\s*None|^\s*@(?:functools\.)?cache\s*$")),
 ]
 
 # Dependencias con versión abierta en package.json
@@ -884,6 +906,97 @@ def py_logic(path: str, text: str) -> list:
     return out
 
 
+
+# Rendimiento del backend con contexto (P6, P7, P9, P10). Ver codigo-antipatrones.md §P
+BLOCKING_IN_ASYNC = {("time", "sleep"), ("requests", "get"), ("requests", "post"), ("requests", "put"),
+                     ("requests", "patch"), ("requests", "delete"), ("requests", "request"),
+                     ("urllib.request", "urlopen"), ("subprocess", "run"), ("psycopg2", "connect"),
+                     ("sqlite3", "connect")}
+CONN_FACTORIES = {"create_engine", "connect", "MongoClient", "Redis", "StrictRedis", "create_async_engine"}
+
+
+def dotted(node) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        base = dotted(node.value)
+        return f"{base}.{node.attr}" if base else node.attr
+    return ""
+
+
+def perf_checks(texts: dict[str, str]) -> list[dict]:
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        if ext == ".py":
+            out.extend(py_perf(path, text))
+        elif ext in JS_EXTS:
+            out.extend(js_perf(path, text))
+        if ext in CODE_EXTS or ext in JS_EXTS:
+            out.extend(loop_writes(path, text))
+    return out
+
+
+def py_perf(path: str, text: str) -> list[dict]:
+    out = []
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return out
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call):
+                continue
+            name = dotted(node.func)
+            mod, _, attr = name.rpartition(".")
+            if isinstance(fn, ast.AsyncFunctionDef) and (mod, attr) in BLOCKING_IN_ASYNC \
+                    and not ignored(text, node.lineno):
+                out.append(finding(path, node.lineno, "P6", "alta",
+                                   f"{name}() bloquea el event loop dentro de async def {fn.name}",
+                                   "asyncio.sleep / httpx.AsyncClient / driver asíncrono, o asyncio.to_thread",
+                                   name))
+            if attr in CONN_FACTORIES and (attr != "connect" or mod in {"psycopg2", "psycopg", "pymysql", "mysql.connector", "sqlite3"}) \
+                    and not fn.name.startswith(("init", "setup", "create_app", "get_engine", "make_", "_init", "connect", "main")) \
+                    and not ignored(text, node.lineno):
+                out.append(finding(path, node.lineno, "P7", "media",
+                                   f"Conexión creada dentro de {fn.name}() (¿en cada petición?)",
+                                   "Crea el engine/pool una vez al arrancar y reutilízalo", name))
+            if attr == "fetchall" and not ignored(text, node.lineno):
+                out.append(finding(path, node.lineno, "P9", "baja", "fetchall() carga todo el resultado en memoria",
+                                   "Itera el cursor o usa LIMIT/paginación", name))
+    return out
+
+
+def js_perf(path: str, text: str) -> list[dict]:
+    out = []
+    for i, line in enumerate(text.splitlines(), 1):
+        if IGNORE_MARK in line:
+            continue
+        if re.search(r"^\s{2,}.*\bnew\s+(?:PrismaClient|Pool|Client|MongoClient|Sequelize|Redis)\s*\(|^\s{2,}.*\b(?:mysql\d?\.)?create(?:Pool|Connection)\s*\(", line) \
+                and not re.search(r"globalThis|global\.\w+\s*\?\?|if\s*\(\s*!", line):
+            out.append(finding(path, i, "P7", "media", "Conexión o cliente creado dentro de una función (¿en cada petición?)",
+                               "Un único cliente o pool creado al arrancar y reutilizado", line.strip()))
+    return out
+
+
+def loop_writes(path: str, text: str) -> list[dict]:
+    out = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if IGNORE_MARK in line:
+            continue
+        if not re.search(r"\.save\(\s*\)|\.create\(|\binsertOne\(|\bINSERT\s+INTO\b|\.insert\(\s*\{|\.add\(\s*\w+\s*\)\s*;?\s*$", line):
+            continue
+        prev = "\n".join(lines[max(0, i - 3):i])
+        if re.search(r"^\s*for\s.+:\s*$|\bfor\s*\(|\bforeach\s*\(|\.forEach\(|\bwhile\s*\(", prev, re.M):
+            out.append(finding(path, i + 1, "P10", "media", "Escritura en la base de datos dentro de un bucle (una a una)",
+                               "Inserción por lotes (bulk_create, insertMany, executemany) en una transacción",
+                               line.strip()))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -917,6 +1030,7 @@ def main() -> int:
     findings.extend(dead_code_checks(texts))
     findings.extend(legal_checks(texts))
     findings.extend(logic_checks(texts))
+    findings.extend(perf_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

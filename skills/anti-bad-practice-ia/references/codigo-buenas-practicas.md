@@ -73,6 +73,20 @@ La seguridad se basa en **OWASP**: la guía rápida de *Secure Coding Practices*
 | P3 | Migraciones **reversibles** y en pasos (añadir, copiar datos y luego borrar). Probarlas con una copia de producción. Copia de seguridad antes de ejecutarlas. |
 | P4 | Índices en las columnas que se filtran, ordenan o unen. Revisar las consultas lentas con `EXPLAIN`. |
 | P5 | **Transacciones** en las escrituras relacionadas. Operaciones idempotentes (que se pueden repetir sin efectos dobles) cuando hay reintentos. |
+| P6 | En Node, solo APIs asíncronas en los handlers (`fs.promises`, `bcrypt.hash`) y el cálculo pesado en `worker_threads` o en una cola. En Python, en `async def` solo librerías asíncronas (`httpx.AsyncClient`, `asyncpg`, `asyncio.sleep`); lo síncrono, en `def` normal o con `asyncio.to_thread`. Vigila el retraso del event loop (`monitorEventLoopDelay`). |
+| P7 | **Un pool de conexiones** creado una vez al arrancar y reutilizado (un único `PrismaClient`, `create_engine` global, `Pool` de `pg`). Clientes HTTP reutilizados (`requests.Session`, `httpx.Client`, `keep-alive`). Tamaño del pool ajustado a la base de datos. |
+| P8 | **Colas y tareas en segundo plano** (BullMQ, Celery, RQ, Sidekiq, cron): la petición responde enseguida con `202 Accepted` y el trabajo se hace aparte, con reintentos y estado consultable. |
+| P9 | **Streaming e iteradores**: cursores del servidor (`yield_per`, `iterator()`, `cursor.stream`), leer ficheros por trozos y responder con *streams* o paginación. Límite de tamaño en lo que se sube y en lo que se devuelve. |
+| P10 | **Inserciones por lotes** (`bulk_create`, `insertMany`, `executemany`, `COPY`) dentro de una transacción. |
+| P11 | Búsqueda de texto con un índice adecuado (full-text, trigramas `pg_trgm`, un motor de búsqueda). Índices funcionales o columnas normalizadas en vez de funciones en el `WHERE`. Paginación **por cursor** (`WHERE id > ?`). Recuentos aproximados o cacheados. Revisa con `EXPLAIN ANALYZE`. |
+| P12 | Selecciona **solo las columnas necesarias** (`select`, `only()`, `values()`, proyecciones). |
+| P13 | Caché de lo caro y repetido (Redis, memoria con LRU y TTL, caché HTTP) con **caducidad e invalidación** definidas. Nada de diccionarios globales sin límite. Mide antes de cachear. |
+| P14 | **Transacciones cortas**: llama a servicios externos antes o después, nunca con filas bloqueadas. Para coordinar, el patrón *outbox* o sagas. |
+| P15 | Estructuras adecuadas (`set`, `dict`, `Map`, índices), `join` o *builders* para el texto, regex sin cuantificadores anidados (o con límite de tiempo y de longitud de entrada). **Mide con un profiler** antes de optimizar. |
+| P16 | En paralelo lo independiente (`Promise.all`, `asyncio.gather`), con timeouts y límite de concurrencia. |
+| P17 | Compresión (gzip/brotli) y `Cache-Control`/`ETag` en las respuestas. Logs a nivel `INFO` en producción, estructurados y con muestreo en las rutas calientes. |
+
+**Medir antes de optimizar**: define un objetivo (por ejemplo, p95 < 300 ms), mide con un profiler y con APM o *tracing* (OpenTelemetry), y haz una prueba de carga (k6, Locust) antes de dar algo por rápido.
 
 ## 🔁 Lógica y peticiones
 
