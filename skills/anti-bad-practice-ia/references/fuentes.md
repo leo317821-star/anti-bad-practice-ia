@@ -190,3 +190,13 @@
 - [Playwright best practices: 10 rules AI agents get wrong – DEV](https://dev.to/aiwithanton/playwright-best-practices-10-rules-ai-agents-get-wrong-2026-5cii)
 - [We deleted 382 Playwright tests and made our software more reliable – HackerNoon](https://hackernoon.com/we-deleted-382-playwright-tests-and-made-our-software-more-reliable)
 - [The Testing Trophy and Testing Classifications – Kent C. Dodds](https://kentcdodds.com/blog/the-testing-trophy-and-testing-classifications)
+
+## Apps con LLM (I1–I16)
+- [OWASP Top 10 for LLM Applications 2025 – OWASP GenAI Security Project](https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/)
+- [OWASP reveals updated 2025 Top 10 risks for LLMs – OWASP](https://genai.owasp.org/2024/11/17/owasp-reveals-2025-top-10-risks-for-llms-new-sponsorship-program/)
+- [What you must know about the OWASP Top 10 for LLM Applications 2025 update – Tenable](https://www.tenable.com/blog/what-you-must-know-about-the-owasp-top-10-for-llm-applications-2025-update)
+- [The lethal trifecta for AI agents – Simon Willison](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/)
+- [Agentic AI and Security – martinfowler.com](https://martinfowler.com/articles/agentic-ai-security.html)
+- [BC tribunal confirms companies remain liable for information provided by AI chatbot – American Bar Association](https://www.americanbar.org/groups/business_law/resources/business-law-today/2024-february/bc-tribunal-confirms-companies-remain-liable-information-provided-ai-chatbot/)
+- [Air Canada's chatbot gave a B.C. man the wrong information – CTV News](https://bc.ctvnews.ca/air-canada-s-chatbot-gave-a-b-c-manthe-wrong-information-now-the-airline-has-to-pay-for-the-mistake-1.6769454)
+- [LLM Prompt Injection Prevention Cheat Sheet – OWASP](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)

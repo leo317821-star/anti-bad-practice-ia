@@ -6,6 +6,7 @@ Busca dos tipos de problemas:
     (códigos V*, E*, F* de references/antipatrones.md, W* de
     references/accesibilidad.md, B* de references/seo.md, N* de
     references/rendimiento-frontend.md y Q* de references/testing-frontend.md).
+  * Apps que usan un LLM: códigos I* de references/apps-llm.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -1532,6 +1533,128 @@ def frontest_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+LLM_SDK = re.compile(r"""(?:from\s+["']?(?:openai|anthropic|@anthropic-ai/sdk|@ai-sdk/[\w-]+|ai|@google/gen(?:erative-)?ai|google\.genai|google\.generativeai|langchain[\w.-]*|@langchain/[\w-]+|llama_index[\w.]*|mistralai|@mistralai/[\w-]+|groq|groq-sdk|cohere|cohere-ai|ollama|litellm)["']?(?:\s|;|$))"""
+                     r"""|^\s*import\s+(?:openai|anthropic|ollama|litellm|cohere|mistralai)\b"""
+                     r"""|require\(\s*["'](?:openai|@anthropic-ai/sdk|groq-sdk|@google/generative-ai|ai)["']\s*\)""", re.M)
+LLM_CALL = re.compile(r"\b(?:chat\.completions\.create|completions\.create|responses\.create|messages\.create|messages\.stream|"
+                      r"generate_?[Cc]ontent(?:Stream)?|generateText|streamText|generateObject|streamObject|"
+                      r"\.invoke\(|\.ainvoke\(|ollama\.chat|litellm\.(?:a?completion)|ChatCompletion\.create)")
+LLM_OUT = r"(?:completion|response|resp|res|result|output|answer|reply|msg|message|choices\[0\]|content\[0\]|output_text|\.text\b|llm)"
+RETIRED_MODEL = re.compile(r"""["'`](?:gpt-3\.5-turbo[\w.-]*|text-davinci-\d+|code-davinci-\d+|davinci-\d+|gpt-4-(?:0314|0613|32k)[\w-]*|"""
+                           r"""claude-(?:instant[\w.-]*|1(?:\.\d)?|2(?:\.\d)?|v\d)|text-bison[\w@-]*|chat-bison[\w@-]*|gemini-pro|gemini-1\.0[\w.-]*)["'`]""")
+
+
+def llm_checks(texts: dict[str, str]) -> list[dict]:
+    """Apps con LLM (I*): solo archivos que importan un SDK de LLM."""
+    out = []
+    llm_files = {p: t for p, t in texts.items() if LLM_SDK.search(t)}
+    if not llm_files:
+        return out
+
+    def add(path, text, pos, iid, sev, msg, fix, match=""):
+        n = line_of(text, pos) if pos is not None else 0
+        if not (n and ignored(text, n)):
+            out.append(finding(path, n, iid, sev, msg, fix, match))
+
+    joined = "\n".join(texts.values())
+    for path, text in llm_files.items():
+        norm = path.replace("\\", "/").lower()
+        ext = os.path.splitext(norm)[1]
+        calls = list(LLM_CALL.finditer(text))
+        # I4: SDK de LLM en código que se ejecuta en el navegador
+        server_path = re.search(r"/(?:api|server|functions|lambda|routes?|actions|backend|workers?)/|route\.[jt]s$|"
+                                r"\+server\.[jt]s$|\+page\.server|\.server\.[jt]sx?$|server\.[jt]s$", norm)
+        client = ext in {".jsx", ".tsx", ".vue", ".svelte"} or re.match(r"""\s*["']use client["']""", text)
+        if client and not server_path and ext in JS_EXTS:
+            m = LLM_SDK.search(text)
+            add(path, text, m.start(), "I4", "alta", "SDK de LLM importado en código del cliente (expone la clave)",
+                "Llama al modelo desde tu servidor, con la sesión comprobada y límites por usuario", m.group(0).strip())
+        for m in RETIRED_MODEL.finditer(text):
+            add(path, text, m.start(), "I13", "media", f"Modelo retirado o muy antiguo: {m.group(0)}",
+                "Comprueba el nombre del modelo en la documentación actual del proveedor", m.group(0))
+        m = re.search(r"\bopenai\.(?:ChatCompletion|Completion)\.create\b", text)
+        if m:
+            add(path, text, m.start(), "I13", "media", "API antigua del SDK de OpenAI (anterior a la 1.0)",
+                "client.chat.completions.create / client.responses.create del SDK actual", m.group(0))
+        lines = text.splitlines()
+        for n, line in enumerate(lines, 1):
+            if IGNORE_MARK in line:
+                continue
+            # I1: texto del usuario interpolado en el mensaje de sistema
+            if re.search(r"\bsystem\b", line, re.I) and re.search(
+                    r"(?:\$\{|\bf[\"']|\{\w+\}|\+\s*\w|\.format\()", line) and re.search(
+                    r"\b(?:req(?:uest)?\.(?:body|query|params)|body\.|input|query|user_?(?:input|message|text)|question|"
+                    r"prompt|message|params|searchParams|formData|document|page_?content|email)\b", line, re.I):
+                add(path, text, None, "I1", "media", "Texto externo dentro del mensaje de sistema (inyección de prompts)",
+                    "Instrucciones fijas en system; lo del usuario o lo externo, en su propio mensaje y marcado como datos")
+                out[-1]["line"] = n
+                out[-1]["match"] = line.strip()[:90]
+            # I2: salida del modelo ejecutada
+            m = re.search(r"\b(?:eval|exec|execSync|spawnSync|new\s+Function|os\.system|subprocess\.\w+|cursor\.execute|"
+                          r"\.raw|\$queryRawUnsafe|\.query)\s*\([^)]*" + LLM_OUT, line)
+            if m:
+                out.append(finding(path, n, "I2", "alta", "Salida del modelo ejecutada como código, comando o SQL",
+                                   "Acciones o consultas predefinidas con parámetros validados; código solo en sandbox",
+                                   m.group(0)[:90]))
+            # I2: salida del modelo insertada como HTML
+            m = re.search(r"(?:\.innerHTML\s*=|dangerouslySetInnerHTML|v-html\s*=|\{@html)[^;]*" + LLM_OUT, line)
+            if m and not re.search(r"DOMPurify|sanitize", line):
+                out.append(finding(path, n, "I2", "alta", "Salida del modelo insertada como HTML sin sanear",
+                                   "Renderiza Markdown escapando el HTML (o DOMPurify) y limita enlaces e imágenes",
+                                   m.group(0)[:90]))
+            # I8: JSON.parse / json.loads de la respuesta
+            m = re.search(r"\b(?:JSON\.parse|json\.loads)\(\s*[^)]*" + LLM_OUT, line)
+            if m and not re.search(r"response_format|json_schema|output_config|zodResponseFormat|generateObject|"
+                                   r"with_structured_output|(?<!JSON)\.parse\(|structured", text):
+                out.append(finding(path, n, "I8", "media", "Se analiza la respuesta del modelo como JSON sin salida estructurada",
+                                   "Salidas estructuradas con esquema y validación (Zod, Pydantic)", m.group(0)[:90]))
+            # I6: prompts o mensajes completos en los logs
+            m = re.search(r"\b(?:console\.(?:log|info|debug)|logger\.\w+|logging\.\w+|print)\(\s*[^)]*\b(?:prompt|messages|system_?prompt)\b", line)
+            if m:
+                out.append(finding(path, n, "I6", "baja", "Se registran prompts o mensajes completos (pueden llevar datos personales)",
+                                   "Registra metadatos (modelo, tokens, coste, versión del prompt), no el contenido",
+                                   m.group(0)[:90]))
+        if calls:
+            first = calls[0]
+            # I5: sin límite de tokens de salida
+            if not re.search(r"max_?(?:completion_|output_)?tokens|max(?:Output)?Tokens|maxCompletionTokens|num_predict|max_new_tokens", text, re.I):
+                add(path, text, first.start(), "I5", "media", "Llamada al modelo sin límite de tokens de salida",
+                    "Fija max_tokens (o el equivalente) según la tarea", first.group(0))
+            # I5: bucle de agente sin máximo de pasos
+            loop = re.search(r"while\s*(?:True|\(\s*true\s*\))|for\s*\(\s*;\s*;\s*\)", text)
+            if loop and not re.search(r"max_?(?:steps|iterations|turns|rounds)|max(?:Steps|Iterations|Turns)|stopWhen|stepCountIs|recursion_limit", text, re.I):
+                add(path, text, loop.start(), "I5", "media", "Bucle de agente sin máximo de pasos",
+                    "Tope de pasos y de gasto por tarea", loop.group(0))
+            # I9: no se comprueba por qué terminó la respuesta
+            reads = re.search(r"choices\[0\]\.message\.content|content\[0\]\.text|\.output_text\b|response\.text\b|\.text\(\)", text)
+            if reads and not re.search(r"stop_reason|finish_reason|finishReason|stopReason|refusal|stop_details", text):
+                add(path, text, reads.start(), "I9", "baja", "No se comprueba por qué terminó la respuesta",
+                    "Comprueba stop_reason / finish_reason (cortada, rechazada, filtrada) antes de usarla", reads.group(0))
+        # I14: búsqueda vectorial sin filtro por usuario o cliente
+        for m in re.finditer(r"\b(?:similarity_search(?:_with_score|_by_vector)?|max_marginal_relevance_search|as_retriever)\((?![^)]*(?:filter|where|tenant|user_id|namespace))[^)]*\)"
+                             r"|\.query\(\s*\{(?=[^}]*\b(?:vector|topK|top_k|queryEmbeddings|query_embeddings)\b)(?![^}]*\b(?:filter|where|namespace)\b)", text):
+            add(path, text, m.start(), "I14", "baja", "Búsqueda vectorial sin filtro por usuario, cliente o permisos",
+                "Filtra por tenant/usuario en la propia búsqueda, no después", m.group(0)[:90])
+    # I15: modelos o código remoto cargados sin precaución (cualquier archivo Python)
+    for path, text in texts.items():
+        if not path.lower().endswith(".py"):
+            continue
+        for m in re.finditer(r"\btorch\.load\((?![^)]*weights_only\s*=\s*True)[^)]*\)|trust_remote_code\s*=\s*True", text):
+            add(path, text, m.start(), "I15", "media", "Carga de modelo que puede ejecutar código",
+                "safetensors, torch.load(..., weights_only=True) y nada de trust_remote_code sin revisarlo", m.group(0)[:90])
+    # I5: hay llamadas al modelo pero ningún límite de peticiones
+    if any(LLM_CALL.search(t) for t in llm_files.values()) and not re.search(
+            r"rate.?limit|ratelimit|slowapi|limiter|throttl|express-rate-limit|@upstash/ratelimit|RateLimit", joined, re.I):
+        out.append(finding("(proyecto)", 0, "I5", "media", "Se llama a un LLM y no hay ningún límite de peticiones por usuario",
+                           "Rate limit por usuario y día, y límite de gasto en el proveedor"))
+    # I12: sin evals
+    if not re.search(r"promptfoo|deepeval|ragas|braintrust|langsmith|inspect_ai|openai\.evals|\bevals?\b", joined, re.I) \
+            and not any(re.search(r"(?:^|[/\\])evals?(?:[/\\]|\.)|\.eval\.", p, re.I) for p in texts):
+        out.append(finding("(proyecto)", 0, "I12", "baja", "Se usa un LLM y no se encuentran evals",
+                           "Un conjunto de casos reales con criterios de acierto, ejecutado en CI"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1571,6 +1694,7 @@ def main() -> int:
     findings.extend(seo_checks(texts))
     findings.extend(frontperf_checks(front_texts))
     findings.extend(frontest_checks(texts))
+    findings.extend(llm_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

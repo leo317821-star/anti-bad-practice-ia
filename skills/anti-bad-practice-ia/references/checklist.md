@@ -161,6 +161,25 @@ Detalle en [testing-frontend.md](testing-frontend.md).
 - [ ] Sin `.only`: `forbidOnly` en CI y `no-focused-tests` en ESLint; todos los tests corren en cada PR.
 - [ ] Cada test generado por IA se revisó: ¿fallaría si se rompe la funcionalidad?
 
+## Apps con un LLM
+Detalle en [apps-llm.md](apps-llm.md).
+
+- [ ] El modelo se llama solo desde el servidor, con la sesión comprobada; ninguna clave ni SDK de LLM en el cliente.
+- [ ] El endpoint hace una tarea concreta, no reenvía mensajes arbitrarios al proveedor.
+- [ ] Límites de peticiones por usuario, de longitud de entrada, de tokens de salida, de pasos del agente y de gasto (con alertas).
+- [ ] Instrucciones fijas en el mensaje de sistema; texto del usuario y contenido externo en su propio mensaje.
+- [ ] La salida del modelo se escapa al mostrarla y nunca se ejecuta como código, comando o SQL.
+- [ ] Herramientas mínimas, con los permisos del usuario y confirmación humana para lo irreversible; sin la trifecta letal.
+- [ ] Solo se envían al proveedor los datos necesarios; retención, entrenamiento y contrato revisados; logs sin datos personales.
+- [ ] Ni secretos ni reglas de permisos en el *prompt* del sistema.
+- [ ] Datos críticos desde la base de datos; respuestas con fuentes; se permite «no lo sé»; se avisa de que es una IA.
+- [ ] Salidas estructuradas validadas con un esquema; se comprueba el motivo de fin y se gestionan los errores.
+- [ ] *Streaming*, botón de parar y valoración de respuestas.
+- [ ] Modelo y API comprobados en la documentación actual; nombre del modelo en configuración.
+- [ ] RAG filtrado por usuario o cliente en la propia búsqueda, con fuentes citadas.
+- [ ] Servidores MCP, *plugins* y modelos de terceros revisados y con versión fija; `safetensors`.
+- [ ] *Prompts* versionados, *evals* en CI y trazas de coste, latencia y errores.
+
 ## SEO (si la web es pública)
 Detalle en [seo.md](seo.md).
 
