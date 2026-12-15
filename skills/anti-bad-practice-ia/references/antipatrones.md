@@ -20,6 +20,12 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | V10 | **Animación decorativa**: rebote en hover, escalados, fades en todo | `animate-bounce`, `hover:scale-105` repetido, `transition: all` |
 | V11 | **Valores sueltos** de espaciado y color | `p-[13px]`, `mt-[37px]`, hex sueltos fuera de los tokens |
 | V12 | **El nuevo cliché «con gusto»**: crema + terracota o todo monocromo, aplicado sin motivo | Paleta beige/terracota idéntica en proyectos sin relación |
+| V13 | **Texto de tamaño fijo o diminuto**: `px` en todo, saltos bruscos entre breakpoints, textos de 10–11 px | `font-size: 11px`, `text-[10px]`, `html { font-size: 62.5% }` y todo en `px` |
+| V14 | **Titulares con líneas desiguales** y una palabra sola en la última línea | Títulos largos sin `text-wrap: balance` |
+| V15 | **Texto sobre foto sin capa**: legible en una parte de la imagen e ilegible en otra | Texto blanco sobre `background-image` sin degradado ni velo |
+| V16 | **El color como única señal** (rojo/verde para error/éxito, líneas de gráfica solo por color) | Estados sin icono ni texto; leyendas solo de color |
+| V17 | **Cifras que bailan** en tablas, precios y contadores | Números en columnas sin `tabular-nums`, alineados a la izquierda |
+| V18 | **Modo oscuro a medias**: controles de formulario y barras de scroll blancos, sombras negras que no se ven, imágenes que deslumbran | Falta `color-scheme`, sombras iguales en claro y oscuro |
 
 ## 🧱 De estructura
 
@@ -33,6 +39,12 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | E6 | **Varias acciones principales compitiendo** | 3+ botones primarios en la misma vista |
 | E7 | **Todas las webs iguales** (plantilla SaaS universal) | Mismo esqueleto en un banco, una cafetería y un SaaS |
 | E8 | **Testimonios y logos inventados** de relleno | «John D., CEO» y logos de ejemplo en producción |
+| E9 | **Responsive por dispositivo**: breakpoints de «móvil, tablet, escritorio» y `100vh` | `height: 100vh` que corta el contenido en móvil, componentes que solo miran el viewport |
+| E10 | **Navegación escondida o saturada**: hamburguesa también en escritorio, 10+ ítems, sin indicar la página actual | `☰` en pantallas anchas, menú sin `aria-current` |
+| E11 | **Espaciado uniforme**: la misma distancia entre todo, así que nada se agrupa | El label igual de lejos de su campo que del campo anterior |
+| E12 | **Formularios en varias columnas** con campos de ancho arbitrario y labels dentro del campo | `grid-cols-2` en formularios, el placeholder hace de label |
+| E13 | **Tablas de datos hechas con divs o tarjetas** | `div` en rejilla para datos tabulares; en móvil la tabla desborda la página |
+| E14 | **Sin pensar en otros idiomas**: textos que no caben al traducir, `left`/`right` fijos, texto dentro de imágenes | Botones de ancho fijo, `margin-left` en vez de `margin-inline-start` |
 
 ## ⚙️ Funcionales (los más graves)
 
@@ -48,5 +60,12 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | F8 | **Inconsistencias pequeñas**: espaciado desigual, estilos de botón distintos, tipografías mezcladas | Varios estilos de botón o tamaños sueltos en el mismo proyecto |
 | F9 | **Diseño solo para escritorio** | Sin pruebas a 375 px, zonas táctiles < 44 px |
 | F10 | **Sin respeto a `prefers-reduced-motion`** | Hay animaciones pero no aparece esa media query |
+| F11 | **Modales para todo**: avisos, confirmaciones «¿Seguro?», formularios largos | `confirm()`, popups al entrar, modal encima de modal |
+| F12 | **Toasts para errores** o información importante que desaparece sola | El error del formulario sale en un toast de 3 s, lejos del campo |
+| F13 | **Microcopy genérico**: «Enviar», «OK», «Haz clic aquí», «Leer más», «Error» | Botones sin verbo ni objeto, enlaces que no dicen adónde llevan, errores sin solución |
+| F14 | **Página pesada**: la imagen principal con `loading="lazy"`, imágenes sin `srcset`, PNG de 2 MB, fuentes que bloquean | LCP > 2,5 s, CLS > 0,1, `@font-face` sin `font-display` |
+| F15 | **Solo funciona con ratón**: menús o tooltips que solo aparecen con hover | Contenido que solo se ve con `:hover`, sin alternativa táctil ni de teclado |
+| F16 | **Scroll horizontal en móvil** | `width: 100vw`, anchos fijos en `px`, URLs largas que no parten |
+| F17 | **Zoom bloqueado** | `user-scalable=no` o `maximum-scale=1` en el viewport |
 
 > ⚠️ Accesibilidad: además de ser mala práctica, los sitios sin accesibilidad pueden acarrear sanciones legales (thoughtbot, «Your vibe coded website is going to get you fined»).

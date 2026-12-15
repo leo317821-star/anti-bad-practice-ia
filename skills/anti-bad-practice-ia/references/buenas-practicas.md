@@ -57,6 +57,13 @@ Prohibido en componentes: valores sueltos (`p-[13px]`, `#7c3aed`). En Tailwind v
 | V11 Valores sueltos | **Rejilla de 4 u 8 px** con todo sacado de los tokens. Espaciado vertical en ritmo: menos espacio dentro de un grupo y más entre grupos. |
 | V12 Cliché «con gusto» | Paleta justificada por la marca, el sector y las referencias reales elegidas en el paso 1. |
 
+| V13 Texto fijo o diminuto | **Tipografía fluida en `rem`** con `clamp()`, por ejemplo `font-size: clamp(1rem, 0.9rem + 0.5vw, 1.25rem)`. Combina una unidad de viewport con una de fuente para que el zoom siga funcionando (WCAG 1.4.4, texto al 200 %). Nada por debajo de 12 px; el cuerpo, ≥ 16 px. No cambies el `font-size` raíz. |
+| V14 Líneas desiguales | `text-wrap: balance` en títulos y textos cortos; `text-wrap: pretty` en párrafos para evitar palabras sueltas. |
+| V15 Texto sobre foto | Un velo o degradado entre la foto y el texto, y comprueba el contraste **en la zona más clara de la imagen**. Mejor aún: texto al lado de la imagen. |
+| V16 Solo color | El estado se indica con **color + icono + texto** (WCAG 1.4.1). En gráficas, etiquetas directas o patrones, y paletas aptas para daltonismo. Prueba en escala de grises. |
+| V17 Cifras que bailan | `font-variant-numeric: tabular-nums` en tablas, precios, contadores y temporizadores. Números alineados a la derecha y con los mismos decimales. |
+| V18 Modo oscuro a medias | `color-scheme: light dark` (o `<meta name="color-scheme">`) para que formularios y scroll sigan el tema. En oscuro, la elevación se indica con **superficies más claras**, no con sombras. Baja el brillo o la saturación de las imágenes si deslumbran. |
+
 **Color, verificación rápida**: texto ≥ 4.5:1, texto grande y elementos de interfaz ≥ 3:1. Usa OKLCH para generar escalas sin que el tono se desvíe.
 
 ---
@@ -73,6 +80,13 @@ Prohibido en componentes: valores sueltos (`p-[13px]`, `#7c3aed`). En Tailwind v
 | E6 Varias acciones principales | **Una acción primaria por vista.** Las demás, secundarias o terciarias (contorno, enlace). |
 | E7 Plantilla universal | Parte de **referencias reales del sector** y del `DESIGN.md`. Un banco, una cafetería y una herramienta para desarrolladores no se parecen. |
 | E8 Relleno inventado | Contenido real o huecos marcados claramente como pendientes (`TODO: testimonio real`). Nunca datos falsos en producción. |
+
+| E9 Responsive por dispositivo | **Layouts intrínsecos** que se adaptan solos (`grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr))`, `flex-wrap`). **Container queries** (`@container`) para que cada componente responda al espacio que tiene, no al tamaño de la pantalla. Breakpoints donde **se rompe el contenido**, no por dispositivo. `100dvh` o `100svh` en lugar de `100vh` en móvil. |
+| E10 Navegación | En escritorio, la navegación principal **visible** (barra superior o lateral); la hamburguesa solo en móvil. Pocas opciones (ley de Hick: más opciones, más tiempo para decidir). La página actual marcada con `aria-current="page"` y un estilo visible. Migas de pan en webs con jerarquía. |
+| E11 Espaciado uniforme | **Ley de proximidad** (Gestalt): lo que está cerca se lee como un grupo. El label pegado a su campo, poco espacio dentro de un grupo y bastante entre grupos. Usa la escala de espaciado con al menos 2–3 saltos claros. |
+| E12 Formularios | **Una sola columna** (salvo pares cortos que van juntos, como ciudad y código postal). Labels visibles **encima** del campo; el placeholder no sustituye al label. Ancho de cada campo según el dato que espera. Marca lo opcional, no lo obligatorio, si casi todo es obligatorio. |
+| E13 Tablas | Datos tabulares en `<table>` con `<th scope>` y `<caption>`. Texto a la izquierda y números a la derecha, cabecera fija si es larga, filas con separación sutil. En móvil, la tabla dentro de un contenedor con `overflow-x: auto`, o como lista con etiqueta en cada dato. |
+| E14 Otros idiomas | **Propiedades lógicas** (`margin-inline-start`, `padding-block`, `inset-inline`) para soportar idiomas de derecha a izquierda. Deja margen para textos un 30–40 % más largos al traducir (nada de anchos fijos en botones). Nada de texto dentro de imágenes. `lang` correcto y fechas, números y monedas con `Intl`. |
 
 **Jerarquía**: lo más importante es lo que más destaca en tamaño, posición (arriba a la izquierda) y contraste. Si al entrecerrar los ojos todo pesa igual, no hay jerarquía.
 
@@ -92,6 +106,16 @@ Prohibido en componentes: valores sueltos (`p-[13px]`, `#7c3aed`). En Tailwind v
 | F8 Inconsistencias | **Componentes reutilizables** construidos sobre tokens (por ejemplo, shadcn/ui personalizado con tus tokens, no con su tema por defecto). Una sola variante de cada cosa. |
 | F9 Solo escritorio | Diseña mobile-first y prueba a 375, 768 y 1280 px. Zonas táctiles de **≥ 44 × 44 px**. |
 | F10 Sin `prefers-reduced-motion` | Toda animación tiene una alternativa reducida o se desactiva. |
+
+| F11 Modales para todo | Modal solo para lo que **de verdad** debe interrumpir. Para confirmaciones, mejor **deshacer** («Archivado. Deshacer») que «¿Seguro?». Formularios largos en una página propia. Si usas modal: `<dialog>` nativo con `showModal()`, foco atrapado, Esc y foco devuelto. Nada de popups al entrar en la web. |
+| F12 Toasts para errores | Los errores van **junto a donde ocurrieron** y se quedan hasta que se corrigen. Los toasts, solo para confirmar algo que ya salió bien, con `role="status"`/`aria-live="polite"`, sin tapar acciones, con tiempo suficiente para leerlos y pausa al pasar el ratón o al recibir el foco. |
+| F13 Microcopy genérico | Botones con **verbo + objeto** («Guardar cambios», «Reservar cita»), y el mismo verbo en el botón y en la confirmación. Enlaces que dicen adónde llevan (nada de «Haz clic aquí»). Errores con **qué pasó y cómo arreglarlo** («La contraseña necesita al menos 8 caracteres»), sin culpar al usuario. Estados vacíos que explican y ofrecen el primer paso. |
+| F14 Página pesada | **Core Web Vitals** en el percentil 75: LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1. La imagen principal **sin** `loading="lazy"` y con `fetchpriority="high"`; el resto, `loading="lazy"`. `srcset` + `sizes`, AVIF/WebP con respaldo JPEG, `width`/`height` siempre. Fuentes en WOFF2 alojadas por ti, con `font-display: swap` y precarga solo de la principal. Nada de JS largo en las interacciones. |
+| F15 Solo ratón | Lo que aparece con hover también aparece con **foco y toque**. Usa `@media (hover: hover)` para los efectos de hover y no escondas información importante en tooltips. |
+| F16 Scroll horizontal | `max-width: 100%` en imágenes y medios, `min-width: 0` en hijos de flex/grid, `overflow-wrap: anywhere` en URLs y textos largos. Nunca `width: 100vw` (incluye la barra de scroll). Prueba a 320 px. |
+| F17 Zoom bloqueado | `<meta name="viewport" content="width=device-width, initial-scale=1">`, **sin** `user-scalable=no` ni `maximum-scale`. Bloquear el zoom incumple WCAG 1.4.4. |
+
+**Leyes de UX útiles** (de [Laws of UX](https://lawsofux.com/)): **Fitts**, los objetivos grandes y cercanos se pulsan antes y con menos errores (acción principal grande y cerca de donde está el usuario); **Hick**, más opciones, más tiempo para decidir (reduce y agrupa); **proximidad** y **región común**, lo que está cerca o dentro del mismo contenedor se lee como un grupo; **Jakob**, la gente espera que tu web funcione como las que ya conoce (no reinventes patrones como el carrito o el buscador).
 
 ---
 

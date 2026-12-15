@@ -100,6 +100,27 @@ LINE_RULES = [
     Rule("F5", "alta", "<img> sin alt",
          "alt descriptivo, o alt=\"\" si es decorativa",
          re.compile(r"<img\b(?![^>]*\balt\s*=)[^>]*>", re.IGNORECASE)),
+    Rule("F17", "alta", "Zoom bloqueado en el viewport",
+         "width=device-width, initial-scale=1, sin user-scalable=no ni maximum-scale (WCAG 1.4.4)",
+         r(r"""<meta\b[^>]*name=["']viewport["'][^>]*(?:user-scalable\s*=\s*(?:no|0)|maximum-scale\s*=\s*1(?:\.0)?\b)""")),
+    Rule("V13", "media", "Texto diminuto (< 12 px)",
+         "Cuerpo ≥ 16 px y nada por debajo de 12 px; mejor en rem",
+         r(r"font-size\s*:\s*(?:[0-9]|1[01])(?:\.\d+)?px\b|\btext-\[(?:[0-9]|1[01])px\]")),
+    Rule("V13", "media", "Tamaño raíz reducido (62.5 % / 10px)",
+         "Deja el tamaño raíz del navegador y usa rem directamente",
+         r(r"^\s*html\s*\{[^}]*font-size\s*:\s*(?:62\.5%|10px)")),
+    Rule("F16", "media", "width: 100vw (provoca scroll horizontal)",
+         "width: 100% (100vw incluye la barra de scroll)",
+         r(r"(?<![-\w])(?:min-)?width\s*:\s*100vw\b|\bw-screen\b")),
+    Rule("E9", "baja", "100vh (en móvil corta el contenido)",
+         "100dvh o 100svh, con 100vh solo como respaldo",
+         r(r"^(?!.*(?:dvh|svh)).*(?:(?<![-\w])(?:min-)?height\s*:\s*100vh\b|\b(?:min-)?h-screen\b)")),
+    Rule("F11", "baja", "confirm()/alert() del navegador",
+         "Errores en línea y «Deshacer» en vez de «¿Seguro?»; si hace falta, <dialog>",
+         r(r"(?<![\w.])(?:window\.)?(?:confirm|alert)\s*\(")),
+    Rule("F13", "baja", "Texto de enlace o botón genérico",
+         "Verbo + objeto, o el destino del enlace («Ver precios», «Reservar cita»)",
+         r(r">\s*(?:haz\s+)?(?:clic|click)\s+(?:aqu[ií]|here)\s*<|>\s*(?:leer|saber|ver)\s+m[aá]s\s*<|>\s*(?:read|learn)\s+more\s*<|>\s*here\s*<")),
 ]
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐✨]")
@@ -352,6 +373,26 @@ def project_checks(texts: dict[str, str]) -> list[dict]:
                     "msg": f"Demasiadas familias tipográficas: {', '.join(sorted(fonts))}",
                     "fix": "Máx. 2 familias (display + lectura), vía tokens",
                     "match": ""})
+    for m in re.finditer(r"@font-face\s*\{[^}]*\}", joined):
+        if "font-display" not in m.group(0):
+            out.append({"file": "(proyecto)", "line": 0, "id": "F14", "sev": "baja",
+                        "msg": "@font-face sin font-display (texto invisible mientras carga)",
+                        "fix": "font-display: swap y WOFF2 alojado por ti", "match": ""})
+            break
+    if len(re.findall(r"<img\b", joined, re.I)) >= 3 and not re.search(r"\bsrcset\s*=|<picture\b|next/image|<Image\b", joined):
+        out.append({"file": "(proyecto)", "line": 0, "id": "F14", "sev": "baja",
+                    "msg": "Ninguna imagen usa srcset ni <picture>",
+                    "fix": "srcset + sizes y AVIF/WebP con respaldo; la imagen principal con fetchpriority=\"high\"",
+                    "match": ""})
+    for path, text in texts.items():
+        if os.path.splitext(path)[1].lower() not in {".html", ".htm", ".php"}:
+            continue
+        first = re.search(r"<img\b[^>]*>", text, re.I)
+        if first and re.search(r"""loading\s*=\s*["']?lazy""", first.group(0), re.I):
+            out.append({"file": path, "line": line_of(text, first.start()), "id": "F14", "sev": "media",
+                        "msg": "La primera imagen de la página tiene loading=\"lazy\" (retrasa el LCP)",
+                        "fix": "Quita lazy de la imagen principal y añade fetchpriority=\"high\"",
+                        "match": first.group(0)})
     cards3 = len(re.findall(r"\bgrid-cols-3\b", joined))
     if cards3 >= 3:
         out.append({"file": "(proyecto)", "line": 0, "id": "E1", "sev": "baja",

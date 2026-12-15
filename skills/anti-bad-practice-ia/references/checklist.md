@@ -14,6 +14,9 @@ Repásala antes de dar por terminada cualquier UI. Corrige cada casilla que fall
 - [ ] Un único set de iconos, sin emojis como iconos.
 - [ ] Ningún valor suelto: todo sale de los tokens.
 - [ ] Las animaciones tienen función, duran ≤ 250 ms y respetan `prefers-reduced-motion`.
+- [ ] Texto en `rem` (fluido con `clamp()` donde haga falta), cuerpo ≥ 16 px y nada < 12 px. Títulos con `text-wrap: balance`.
+- [ ] Ningún estado se indica solo con color (también icono o texto). Cifras con `tabular-nums`.
+- [ ] El texto sobre fotos se lee en la zona más clara. El modo oscuro tiene `color-scheme`.
 
 ## Estructura
 - [ ] El layout se eligió según el contenido (no «hero + 3 tarjetas» por inercia).
@@ -21,6 +24,11 @@ Repásala antes de dar por terminada cualquier UI. Corrige cada casilla que fall
 - [ ] El texto largo está alineado a la izquierda.
 - [ ] Al entrecerrar los ojos se ve la jerarquía.
 - [ ] No hay contenido de relleno inventado (testimonios, logos, cifras).
+- [ ] Layout intrínseco o con container queries; nada de `100vh` sin `dvh`/`svh`.
+- [ ] Navegación visible en escritorio, con pocas opciones y la página actual marcada.
+- [ ] Espaciado por proximidad: poco dentro de un grupo y más entre grupos.
+- [ ] Formularios en una columna con labels visibles encima; tablas de datos en `<table>`.
+- [ ] Propiedades lógicas y margen para textos más largos al traducir.
 
 ## Funcional
 - [ ] Ningún `href="#"`, `onClick` vacío ni `<div>` clicable.
@@ -29,7 +37,11 @@ Repásala antes de dar por terminada cualquier UI. Corrige cada casilla que fall
 - [ ] Todo se puede usar con teclado, con el foco visible y gestionado en los modales.
 - [ ] Contraste AA, `alt` en imágenes, `label` en campos y encabezados en orden.
 - [ ] Los formularios tienen errores en línea, el foco en el primer error y el botón con estado de envío.
-- [ ] Probado a 375 px, con zonas táctiles de ≥ 44 px.
+- [ ] Probado a 375 px (y a 320 px sin scroll horizontal), con zonas táctiles de ≥ 44 px y el zoom permitido.
+- [ ] Modales solo cuando hace falta interrumpir; errores en contexto, no en toasts.
+- [ ] Botones con verbo + objeto, enlaces que dicen adónde llevan y errores que explican cómo arreglarlos.
+- [ ] Lo que aparece con hover también aparece con foco y toque.
+- [ ] Core Web Vitals: LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1. La imagen principal sin `lazy` y con `fetchpriority="high"`, `srcset` en las imágenes y `font-display: swap`.
 - [ ] `python scripts/scan.py <ruta>` sin hallazgos de severidad **alta**.
 
 ## Código (fuera del frontend)

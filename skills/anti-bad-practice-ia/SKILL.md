@@ -82,6 +82,8 @@ Si el proyecto ya tiene un sistema de diseño o tokens, **úsalos** y no invente
 - Un solo radio y una escala de elevación. Sombras solo para indicar capas. Sin glassmorphism decorativo.
 - Un único set de iconos (Lucide, Phosphor…), del mismo tamaño y grosor. **Nunca emojis como iconos de interfaz.**
 - Animación con función: 150–250 ms sobre `transform` y `opacity`, y respetar `prefers-reduced-motion`. Sin rebotes.
+- Texto en `rem`, fluido con `clamp()`; cuerpo ≥ 16 px. Títulos con `text-wrap: balance`. Cifras con `tabular-nums`.
+- El color nunca es la única señal de un estado: añade icono o texto.
 
 **Estructura**
 - Primero el contenido: qué tiene que entender o hacer el usuario y en qué orden. Después la forma.
@@ -89,6 +91,9 @@ Si el proyecto ya tiene un sistema de diseño o tokens, **úsalos** y no invente
 - Nada de «hero centrado + 3 tarjetas iguales» por inercia. Usa bento, filas editoriales o imagen y texto alternados según el contenido. Las tarjetas iguales, solo para comparar (por ejemplo, precios).
 - Nunca tarjetas dentro de tarjetas. Agrupa con espacio y alineación.
 - El texto largo, alineado a la izquierda.
+- Layouts intrínsecos (`auto-fit`/`minmax`) y container queries; `100dvh` en vez de `100vh`.
+- Espaciado por proximidad: el label pegado a su campo, más espacio entre grupos. Formularios en una columna.
+- Navegación visible en escritorio, con pocas opciones y la página actual marcada.
 
 **Funcional**
 - Cada elemento interactivo hace algo. `<a href>` para navegar y `<button>` para acciones. Nada de `href="#"`.
@@ -96,6 +101,8 @@ Si el proyecto ya tiene un sistema de diseño o tokens, **úsalos** y no invente
 - Contraste WCAG 2.2 AA (4.5:1 en texto), zonas táctiles de ≥ 44 px, `alt` en imágenes y `label` en los campos.
 - Formularios con errores en línea, el foco en el primer error y botones con estado («Guardando…»).
 - Esqueletos de carga con la forma del contenido final (sin saltos de layout).
+- Botones con verbo + objeto («Guardar cambios»). Errores junto al campo, no en toasts. «Deshacer» mejor que «¿Seguro?».
+- Rendimiento: la imagen principal sin `lazy` y con `fetchpriority="high"`, `srcset`, `font-display: swap`. Zoom permitido y sin scroll horizontal.
 - Ninguna pantalla sin salida: siempre hay un siguiente paso o una forma de volver.
 
 ## Cómo pedir las cosas (y cómo no)
