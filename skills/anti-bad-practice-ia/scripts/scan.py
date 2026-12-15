@@ -319,6 +319,165 @@ def lockfile_checks(paths: list[str]) -> list[dict]:
     return out
 
 
+# ---------- Comprobaciones de CSS: contraste y movimiento ----------
+# Solo usan colores que se pueden resolver (hex, rgb() opaco, white/black y
+# var(--x) con esos valores). Lo semitransparente o calculado se ignora.
+
+CSS_EXTS = {".css", ".scss", ".sass", ".less"}
+RULE_RE = re.compile(r"([^{}@;]+)\{([^{}]*)\}")
+VAR_DEF = re.compile(r"(--[\w-]+)\s*:\s*([^;}{]+)")
+NAMED = {"white": "#ffffff", "black": "#000000"}
+
+
+def css_blocks(path: str, text: str):
+    """Devuelve (css, desplazamiento) de un archivo CSS o de los <style> de un HTML."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in CSS_EXTS:
+        yield text, 0
+    elif ext in {".html", ".htm", ".vue", ".svelte", ".astro"}:
+        for m in re.finditer(r"<style[^>]*>(.*?)</style>", text, re.S | re.I):
+            yield m.group(1), m.start(1)
+
+
+def strip_comments(css: str) -> str:
+    # Mantiene las posiciones (y por tanto los números de línea)
+    return re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), css, flags=re.S)
+
+
+def collect_vars(texts: dict[str, str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for path, text in texts.items():
+        for css, _ in css_blocks(path, text):
+            for name, value in VAR_DEF.findall(strip_comments(css)):
+                out.setdefault(name, value.strip())
+    return out
+
+
+def parse_color(value: str, cssvars: dict[str, str], depth: int = 0):
+    """Devuelve (r, g, b) 0-255 si el color es opaco y resoluble; si no, None."""
+    if value is None or depth > 5:
+        return None
+    v = value.strip().lower().replace("!important", "").strip()
+    m = re.fullmatch(r"var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)", v)
+    if m:
+        target = cssvars.get(m.group(1), m.group(2))
+        return parse_color(target, cssvars, depth + 1) if target else None
+    v = NAMED.get(v, v)
+    m = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{6})", v)
+    if m:
+        h = m.group(1)
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r"rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*(?:[,/]\s*([\d.]+%?))?\s*\)", v)
+    if m:
+        alpha = m.group(4)
+        if alpha is not None:
+            a = float(alpha[:-1]) / 100 if alpha.endswith("%") else float(alpha)
+            if a < 1:
+                return None
+        return tuple(int(m.group(i)) for i in (1, 2, 3))
+    return None
+
+
+def contrast(c1, c2) -> float:
+    def lum(c):
+        ch = [x / 255 for x in c]
+        ch = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in ch]
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+    a, b = sorted((lum(c1), lum(c2)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def decls(body: str) -> dict[str, str]:
+    out = {}
+    for part in body.split(";"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            out[k.strip().lower()] = v.strip()
+    return out
+
+
+def bg_of(d: dict[str, str], cssvars):
+    for key in ("background-color", "background"):
+        if key in d:
+            # "background" puede llevar más cosas: solo vale si es un color simple
+            return parse_color(d[key], cssvars)
+    return None
+
+
+def outline_color(d: dict[str, str], cssvars):
+    if "outline-color" in d:
+        return parse_color(d["outline-color"], cssvars)
+    if "outline" in d:
+        for token in re.findall(r"var\([^)]*\)|rgba?\([^)]*\)|#[0-9a-fA-F]{3,6}\b|\b(?:white|black)\b", d["outline"]):
+            c = parse_color(token, cssvars)
+            if c:
+                return c
+    return None
+
+
+def css_checks(texts: dict[str, str]) -> list[dict]:
+    cssvars = collect_vars(texts)
+    out = []
+    for path, text in texts.items():
+        for raw, base in css_blocks(path, text):
+            css = strip_comments(raw)
+            rules = []  # (selector, declaraciones, línea)
+            for m in RULE_RE.finditer(css):
+                sel = " ".join(m.group(1).split())
+                line = text.count("\n", 0, base + m.start(2)) + 1
+                rules.append((sel, decls(m.group(2)), line))
+            bg_by_sel = {}
+            bg_declared = set()  # selectores con fondo, aunque no se pueda calcular
+            for sel, d, _ in rules:
+                if "background" in d or "background-color" in d:
+                    bg_declared.update(s.strip() for s in sel.split(","))
+                c = bg_of(d, cssvars)
+                if c:
+                    for s in sel.split(","):
+                        bg_by_sel.setdefault(s.strip(), c)
+            page_bg = bg_by_sel.get("body") or bg_by_sel.get("html") or (255, 255, 255)
+
+            all_lines = text.splitlines()
+            for sel, d, line in rules:
+                if line <= len(all_lines) and IGNORE_MARK in all_lines[line - 1]:
+                    continue
+                # Contraste de texto: color y fondo declarados en la misma regla
+                fg, bg = parse_color(d.get("color"), cssvars), bg_of(d, cssvars)
+                if fg and bg:
+                    ratio = contrast(fg, bg)
+                    if ratio < 4.5:
+                        out.append(finding(path, line, "F5", "media",
+                                           f"Contraste de texto {ratio:.2f}:1 (< 4.5:1) en «{sel[:50]}»",
+                                           "Oscurece el texto o aclara el fondo hasta 4.5:1 (3:1 en texto grande)"))
+                # Anillo de foco frente al fondo sobre el que aparece
+                if "focus" in sel:
+                    oc = outline_color(d, cssvars)
+                    if oc:
+                        for s in sel.split(","):
+                            s = s.strip()
+                            if "focus" not in s:
+                                continue
+                            ancestor = s.rsplit(" ", 1)[0] if " " in s else ""
+                            if ancestor in bg_declared and ancestor not in bg_by_sel:
+                                continue  # fondo desconocido (semitransparente, degradado…)
+                            bg_here = bg_of(d, cssvars) or bg_by_sel.get(ancestor) or page_bg
+                            ratio = contrast(oc, bg_here)
+                            if ratio < 3:
+                                out.append(finding(path, line, "F4", "alta",
+                                                   f"Anillo de foco con contraste {ratio:.2f}:1 (< 3:1) en «{s[:50]}»",
+                                                   "Usa un color de foco con ≥ 3:1 contra ese fondo (WCAG 1.4.11)"))
+                                break
+                # Movimiento decorativo en hover escrito en CSS
+                if ":hover" in sel and re.search(r"(?:scale\s*\(\s*1\.\d|translateY\s*\(\s*-)",
+                                                 d.get("transform", "")):
+                    out.append(finding(path, line, "V10", "media",
+                                       f"Animación decorativa en hover: {d['transform'][:40]} en «{sel[:40]}»",
+                                       "Movimiento con función; el hover puede cambiar color o borde"))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Escáner de malas prácticas de código generado por IA")
     ap.add_argument("paths", nargs="+")
@@ -332,7 +491,9 @@ def main() -> int:
         res, text = scan_file(f)
         findings.extend(res)
         texts[f] = text
-    findings.extend(project_checks({k: v for k, v in texts.items() if is_front(k)}))
+    front_texts = {k: v for k, v in texts.items() if is_front(k)}
+    findings.extend(project_checks(front_texts))
+    findings.extend(css_checks(front_texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

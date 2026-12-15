@@ -41,7 +41,7 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | F1 | **Botones o enlaces que no hacen nada** | `href="#"`, `href=""`, `onClick={() => {}}`, `<div onClick>` |
 | F2 | **Solo existe el caso perfecto**: sin estados de vacío, carga ni error | Datos fijos en el código, sin `loading`/`error`/`empty` |
 | F3 | **Pantallas sin salida** | Errores sin botón de reintentar ni forma de volver |
-| F4 | **Foco invisible** y sin teclado | `outline: none` / `outline-none` sin `focus-visible` |
+| F4 | **Foco invisible** y sin teclado | `outline: none` sin `focus-visible`, o anillo de foco con contraste < 3:1 contra el fondo (p. ej. dorado sobre marfil) |
 | F5 | **Accesibilidad olvidada** | `<img>` sin `alt`, inputs sin `label`, contraste insuficiente |
 | F6 | **Formularios frágiles** | Errores solo arriba o en alert, botón sin estado de envío |
 | F7 | **Saltos de layout** al cargar | Spinner genérico en vez de un esqueleto con la forma del contenido |

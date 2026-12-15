@@ -13,7 +13,7 @@ Skill para **Claude Code** y **OpenCode** que evita y corrige las malas práctic
 
 ### Para ambos
 - **Checklist** de revisión final (UI y código).
-- **Escáner** (`scan.py`, Python sin dependencias) para HTML/CSS/JS/TS/Vue/Svelte/Astro y Python, Go, Java, Kotlin, PHP, Ruby, C#, Rust, SQL, shell y archivos de configuración. Detecta secretos, inyección SQL, `eval`/shell, deserialización insegura, TLS desactivado, hashes débiles, CORS abierto, datos sensibles en logs, excepciones tragadas, peticiones sin timeout, tests saltados, versiones sin fijar o sin lockfile, y los antipatrones de UI.
+- **Escáner** (`scan.py`, Python sin dependencias) para HTML/CSS/JS/TS/Vue/Svelte/Astro y Python, Go, Java, Kotlin, PHP, Ruby, C#, Rust, SQL, shell y archivos de configuración. Detecta secretos, inyección SQL, `eval`/shell, deserialización insegura, TLS desactivado, hashes débiles, CORS abierto, datos sensibles en logs, excepciones tragadas, peticiones sin timeout, tests saltados, versiones sin fijar o sin lockfile, y los antipatrones de UI, incluido el **contraste** de texto (4.5:1) y del anillo de foco (3:1) calculado desde tu CSS y sus variables, y las animaciones decorativas en `:hover`.
 
 ```
 skills/anti-bad-practice-ia/
