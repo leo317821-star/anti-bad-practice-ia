@@ -32,7 +32,8 @@ CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
              ".swift", ".scala", ".sql", ".sh", ".bash", ".ps1",
              ".yml", ".yaml", ".toml", ".ini", ".env"}
 EXTS = FRONT_EXTS | CODE_EXTS
-EXTRA_FILES = {"package.json", "Dockerfile", ".env"}
+EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage.rules", "database.rules.json",
+               ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
              "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
@@ -119,6 +120,41 @@ LINE_RULES = [
     Rule("F11", "baja", "confirm()/alert() del navegador",
          "Errores en línea y «Deshacer» en vez de «¿Seguro?»; si hace falta, <dialog>",
          r(r"(?<![\w.])(?:window\.)?(?:confirm|alert)\s*\(")),
+    # --- Seguridad del frontend (references/seguridad-frontend.md) ---
+    Rule("X1", "alta", "HTML insertado sin sanear (riesgo de XSS)",
+         "textContent o el escape del framework; si hace falta HTML, DOMPurify.sanitize()",
+         r(r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)\s*(?![\"'`]\s*[\"'`]\s*;?\s*$)|\binsertAdjacentHTML\s*\(|\bdocument\.write(?:ln)?\s*\(|\bdangerouslySetInnerHTML\b|\bv-html\s*=|\{@html\s"),
+         context=r(r"^(?!.*(?:DOMPurify|sanitize|purify))")),
+    Rule("X3", "alta", "setTimeout/setInterval con texto (se ejecuta como código)",
+         "Pasa una función, no un string",
+         r(r"\bset(?:Timeout|Interval)\s*\(\s*[\"'`]")),
+    Rule("X4", "alta", "SDK de OpenAI en el navegador (expone la clave)",
+         "Llama a la API desde tu servidor; nunca dangerouslyAllowBrowser",
+         r(r"dangerouslyAllowBrowser\s*:\s*true")),
+    Rule("X4", "alta", "service_role de Supabase en código del cliente",
+         "La service_role salta la RLS: solo en el servidor",
+         r(r"service_?role", re.IGNORECASE)),
+    Rule("X6", "media", "Token de sesión en localStorage/sessionStorage",
+         "Cookie HttpOnly; Secure; SameSite=Lax puesta por el servidor",
+         r(r"""\b(?:local|session)Storage\.setItem\(\s*[\"'`][\w.-]*(?:token|jwt|auth|session|access|refresh|bearer)""")),
+    Rule("X9", "media", "Redirección con un destino que viene de la URL (redirección abierta)",
+         "Solo rutas internas que empiecen por / (no //) o una lista blanca",
+         r(r"""(?:location(?:\.href)?\s*=|location\.(?:assign|replace)\(|router\.(?:push|replace)\(|redirect\()\s*[^;]*(?:searchParams|URLSearchParams|query\.|params\.get|\.get\(\s*[\"'](?:next|redirect\w*|return\w*|url|to|dest\w*|continue)[\"'])""")),
+    Rule("X11", "alta", "Script de polyfill.io (dominio comprometido en 2024)",
+         "Quítalo; los polyfills, empaquetados en tu build",
+         r(r"polyfill\.io")),
+    Rule("X11", "media", "Script de CDN sin integrity (SRI)",
+         "Empaquétalo con tu build o añade integrity=\"sha384-…\" crossorigin=\"anonymous\"",
+         r(r"""<script\b(?![^>]*\bintegrity=)(?![^>]*polyfill\.io)[^>]*\bsrc=["']https?://(?:cdn\.|unpkg\.com|cdnjs\.|code\.jquery\.com|stackpath\.|maxcdn\.|ajax\.googleapis\.com)""")),
+    Rule("X12", "media", "CSP con 'unsafe-eval' o 'unsafe-inline' en scripts",
+         "CSP estricta con nonces o hashes y 'strict-dynamic'",
+         r(r"script-src[^;\"]*'unsafe-(?:eval|inline)'")),
+    Rule("X13", "media", "postMessage a cualquier origen (\"*\")",
+         "Indica el origen de destino concreto",
+         r(r"""\.postMessage\([^;]*,\s*[\"']\*[\"']\s*\)""")),
+    Rule("X14", "baja", "target=\"_blank\" sin rel=\"noopener\"",
+         "rel=\"noopener noreferrer\"",
+         r(r"""<a\b(?![^>]*\brel=["'][^"']*noopener)[^>]*target=["']?_blank""")),
     Rule("F13", "baja", "Texto de enlace o botón genérico",
          "Verbo + objeto, o el destino del enlace («Ver precios», «Reservar cita»)",
          r(r">\s*(?:haz\s+)?(?:clic|click)\s+(?:aqu[ií]|here)\s*<|>\s*(?:leer|saber|ver)\s+m[aá]s\s*<|>\s*(?:read|learn)\s+more\s*<|>\s*here\s*<")),
@@ -208,6 +244,15 @@ CODE_RULES = [
          "Tipa correctamente; justifica cada excepción en un comentario",
          re.compile(r"@ts-ignore|@ts-nocheck|\bas\s+any\b|:\s*any\b(?!\w)|#\s*type:\s*ignore(?!\[)")),  # anti-slop: ignore
     # --- Datos ---
+    Rule("X4", "alta", "Secreto en una variable que se publica en el bundle del cliente",
+         "Los prefijos NEXT_PUBLIC_/VITE_/REACT_APP_/PUBLIC_ son públicos: úsala solo en el servidor",
+         r(r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY)_\w*(?:SECRET|PRIVATE|SERVICE_ROLE|SERVICE_KEY|ADMIN|PASSWORD|OPENAI|ANTHROPIC|STRIPE_SECRET|STRIPE_SK|DATABASE_URL|DB_)\w*", 0)),
+    Rule("X5", "alta", "Reglas de Firebase abiertas a todo el mundo",
+         "Reglas que comprueban request.auth y la propiedad del documento",
+         r(r"""allow\s+(?:read|write|create|update|delete)(?:\s*,\s*\w+)*\s*:\s*if\s+true|["']\.(?:read|write)["']\s*:\s*(?:true|["']true["'])""")),
+    Rule("X5", "alta", "Row Level Security desactivada",
+         "ENABLE ROW LEVEL SECURITY y políticas por usuario; pruébalas con la clave pública",
+         r(r"\bDISABLE\s+ROW\s+LEVEL\s+SECURITY\b")),
     Rule("P12", "baja", "SELECT * (columnas de más; revisa también la paginación)",
          "Selecciona solo las columnas necesarias y pagina los listados (P2)",
          r(r"\bSELECT\s+\*\s+FROM\b")),
@@ -997,6 +1042,40 @@ def loop_writes(path: str, text: str) -> list[dict]:
     return out
 
 
+
+def frontsec_checks(texts: dict[str, str]) -> list[dict]:
+    """Seguridad del frontend a nivel de archivo o proyecto (X5, X12, X13)."""
+    out = []
+    # X5: tablas creadas sin activar RLS (migraciones de Supabase)
+    sql = {k: v for k, v in texts.items() if k.lower().endswith(".sql")}
+    if sql and any("supabase" in k.lower() for k in sql):
+        joined = "\n".join(sql.values())
+        tables = set(re.findall(r"\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?\"?(\w+)", joined, re.I))
+        rls = set(re.findall(r"\bALTER\s+TABLE\s+(?:public\.)?\"?(\w+)\"?\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY", joined, re.I))
+        missing = sorted(tables - rls)
+        if missing:
+            out.append(finding("(proyecto)", 0, "X5", "alta",
+                               f"Tablas sin Row Level Security: {', '.join(missing[:8])}",
+                               "ALTER TABLE … ENABLE ROW LEVEL SECURITY y políticas por usuario"))
+    for path, text in texts.items():
+        if os.path.splitext(path)[1].lower() not in FRONT_EXTS:
+            continue
+        # X13: escucha mensajes sin comprobar el origen
+        m = re.search(r"""addEventListener\(\s*["']message["']|\bonmessage\s*=""", text)
+        if m and ".origin" not in text and "Worker" not in text:
+            n = line_of(text, m.start())
+            if not ignored(text, n):
+                out.append(finding(path, n, "X13", "media", "Recibe postMessage sin comprobar event.origin",
+                                   "Compara event.origin con una lista exacta y valida event.data"))
+    # X12: hay páginas pero ninguna CSP en el proyecto
+    pages = [k for k in texts if k.lower().endswith((".html", ".htm", ".php"))]
+    joined = "\n".join(texts.values())
+    if pages and not re.search(r"Content-Security-Policy|contentSecurityPolicy|helmet\(|\bcsp\b", joined, re.I):
+        out.append(finding("(proyecto)", 0, "X12", "baja", "No se encuentra ninguna Content-Security-Policy",
+                           "CSP estricta (nonces o hashes), frame-ancestors 'none' y cabeceras de seguridad"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1031,6 +1110,7 @@ def main() -> int:
     findings.extend(legal_checks(texts))
     findings.extend(logic_checks(texts))
     findings.extend(perf_checks(texts))
+    findings.extend(frontsec_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

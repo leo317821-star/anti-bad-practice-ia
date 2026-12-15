@@ -1,6 +1,6 @@
 ---
 name: anti-bad-practice-ia
-description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1, problemas de rendimiento del backend (event loop bloqueado, conexiones por petición, todo en memoria, consultas sin índice), además de errores de lógica (peticiones repetidas o en cascada al servidor, condiciones de carrera, estado derivado, casos límite, dinero en float, zonas horarias); y (3) al publicar o revisar una web o app que recoge datos, usa cookies, analítica, fuentes o vídeos de terceros, formularios, reseñas, imágenes o un chatbot, para cumplir la parte legal (RGPD y cookies, política de privacidad, aviso legal, accesibilidad EAA/ADA, reseñas falsas, licencias, Reglamento de IA). También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
+description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1, problemas de rendimiento del backend (event loop bloqueado, conexiones por petición, todo en memoria, consultas sin índice), además de errores de lógica (peticiones repetidas o en cascada al servidor, condiciones de carrera, estado derivado, casos límite, dinero en float, zonas horarias); y la seguridad del frontend (XSS, secretos en el bundle, Supabase sin RLS, tokens en localStorage, scripts de CDN sin SRI, CSP); y (3) al publicar o revisar una web o app que recoge datos, usa cookies, analítica, fuentes o vídeos de terceros, formularios, reseñas, imágenes o un chatbot, para cumplir la parte legal (RGPD y cookies, política de privacidad, aviso legal, accesibilidad EAA/ADA, reseñas falsas, licencias, Reglamento de IA). También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
 license: MIT
 compatibility: claude-code, opencode
 ---
@@ -17,10 +17,22 @@ Cuando el prompt es vago, los modelos usan **lo promedio**. En diseño eso es de
 | [references/buenas-practicas.md](references/buenas-practicas.md) | Vayas a diseñar o construir UI (siempre antes de escribir código) |
 | [references/codigo-antipatrones.md](references/codigo-antipatrones.md) | Vayas a revisar código de backend, APIs, scripts, tests o datos |
 | [references/codigo-buenas-practicas.md](references/codigo-buenas-practicas.md) | Vayas a escribir o corregir ese código |
+| [references/seguridad-frontend.md](references/seguridad-frontend.md) | El frontend maneje sesiones, datos de usuario, HTML externo, claves de API, Supabase/Firebase o scripts de terceros |
 | [references/legal.md](references/legal.md) | La web recoja datos, use cookies, analítica o recursos de terceros, venda, muestre reseñas o imágenes, o tenga un chatbot; y siempre antes de publicar |
 | [references/tendencias.md](references/tendencias.md) | Pregunten por tendencias, generative UI, MCP o herramientas |
 | [references/checklist.md](references/checklist.md) | Antes de dar por terminado cualquier cambio (UI o código) |
 | [references/fuentes.md](references/fuentes.md) | Necesites citar de dónde sale una regla |
+
+## Seguridad del frontend (siempre que haya datos o sesiones)
+
+**Todo lo que llega al navegador es público y modificable.** Por defecto:
+- Ningún secreto en el cliente: las variables `NEXT_PUBLIC_`, `VITE_` y `REACT_APP_` se publican. Las APIs con clave (OpenAI, Stripe…) se llaman desde el servidor.
+- Base de datos expuesta al cliente (Supabase, Firebase) **con RLS o reglas por usuario**, probadas con la clave pública.
+- Nada de HTML sin sanear: `textContent` o el escape del framework; si hace falta HTML, DOMPurify.
+- Sesión en cookie `HttpOnly`, no en `localStorage`. El servidor decide los permisos.
+- Scripts de terceros empaquetados o con SRI, y una CSP estricta.
+
+Detalle en [seguridad-frontend.md](references/seguridad-frontend.md).
 
 ## Siempre, antes de publicar: la parte legal
 

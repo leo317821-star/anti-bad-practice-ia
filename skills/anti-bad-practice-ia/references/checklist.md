@@ -97,6 +97,18 @@ Detalle en [codigo-antipatrones.md](codigo-antipatrones.md) y [codigo-buenas-pra
 - [ ] Una persona revisó y entiende el cambio.
 - [ ] `python scripts/scan.py <ruta>` no da hallazgos de severidad **alta**.
 
+## Seguridad del frontend
+Detalle en [seguridad-frontend.md](seguridad-frontend.md).
+
+- [ ] Ningún secreto en el bundle ni en variables `NEXT_PUBLIC_`/`VITE_`/`REACT_APP_`; las APIs con secreto se llaman desde el servidor.
+- [ ] RLS activada en todas las tablas (o reglas de Firebase con `request.auth`), probada con la clave pública.
+- [ ] Ningún HTML sin sanear (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`); DOMPurify si hace falta HTML. URLs del usuario validadas.
+- [ ] Sesión en cookie `HttpOnly; Secure; SameSite`, no en `localStorage`. Protección CSRF si la sesión va en cookie.
+- [ ] El servidor comprueba permisos y datos; ocultar cosas en la interfaz no es control de acceso.
+- [ ] Redirecciones solo a rutas internas; `postMessage` con origen comprobado.
+- [ ] Scripts de terceros empaquetados o con SRI; CSP estricta y cabeceras de seguridad.
+- [ ] Sin *source maps* públicos ni datos sensibles en la URL o en `console.log`.
+
 ## Legal (antes de publicar)
 Detalle en [legal.md](legal.md). No es asesoría jurídica: depende del país.
 
