@@ -127,6 +127,22 @@ Detalle en [accesibilidad.md](accesibilidad.md). Objetivo: WCAG 2.2 AA.
 - [ ] Tablas de datos con `<caption>` y `<th scope>`.
 - [ ] Probado solo con teclado, con un lector de pantalla (NVDA/Narrador, VoiceOver o TalkBack), al 200 % de zoom y a 320 px; axe en los tests.
 
+## SEO (si la web es pública)
+Detalle en [seo.md](seo.md).
+
+- [ ] `curl` de las páginas clave devuelve el texto, el `<title>` y los enlaces en el HTML (SSR, estático o *prerendering*).
+- [ ] Ni `noindex`, ni `X-Robots-Tag: noindex`, ni `Disallow: /` en producción; el *staging* y el dominio de *preview*, fuera del índice.
+- [ ] Cada página con su URL legible y sin `#`, enlazada con `<a href>`.
+- [ ] `robots.txt` con la línea `Sitemap:` y `sitemap.xml` solo con URLs canónicas que devuelven 200.
+- [ ] Las URLs inexistentes dan 404; redirecciones 301 en el servidor, nunca con `meta refresh` ni JavaScript.
+- [ ] Una sola versión del dominio (https, www, barra final) y un `canonical` absoluto y propio en cada página.
+- [ ] `<title>` (≤ 60 caracteres) y `meta description` únicos por página; ninguno de plantilla.
+- [ ] Open Graph y tarjeta de Twitter/X con `og:image` absoluta.
+- [ ] JSON-LD válido y que coincide con lo visible; sin reseñas inventadas.
+- [ ] Ninguna página de relleno, generada a escala o con texto oculto; sin `meta keywords`.
+- [ ] `hreflang` recíproco con códigos válidos y `x-default`; sin redirecciones forzadas por idioma o IP.
+- [ ] Alta en Search Console y Bing Webmaster Tools, con el sitemap enviado.
+
 ## Legal (antes de publicar)
 Detalle en [legal.md](legal.md). No es asesoría jurídica: depende del país.
 
