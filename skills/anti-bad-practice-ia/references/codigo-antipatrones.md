@@ -70,6 +70,8 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | T5 | **Solo el camino feliz** | Ningún test de errores, límites, entradas vacías o concurrencia |
 | T6 | **Snapshots o valores esperados actualizados a ciegas** | `--update-snapshots` para «arreglar» el fallo |
 
+> Los fallos propios de los tests de interfaz (selectores, esperas, `await`, Testing Library, Playwright, Cypress) están en [testing-frontend.md](testing-frontend.md), códigos Q1–Q16.
+
 ## 🗄️ Datos y rendimiento (P)
 
 | # | Antipatrón | Señal |

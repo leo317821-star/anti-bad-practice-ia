@@ -144,6 +144,23 @@ Detalle en [rendimiento-frontend.md](rendimiento-frontend.md).
 - [ ] Recursos con *hash* y caché larga, Brotli y CDN; `preload` solo de lo crítico.
 - [ ] Medido con datos reales y CPU/red de móvil medio; presupuesto de tamaño en CI.
 
+## Testing del frontend
+Detalle en [testing-frontend.md](testing-frontend.md).
+
+- [ ] Los tests buscan por rol, etiqueta o texto; sin clases CSS, `nth-child`, XPath ni `querySelector`.
+- [ ] Se prueba lo que ve y hace el usuario, no el estado interno; sin Enzyme ni hijos mockeados.
+- [ ] `userEvent.setup()` con `await`; ningún `fireEvent` para interacciones de usuario.
+- [ ] Ninguna espera fija; toda aserción de Playwright lleva `await` (y `no-floating-promises` activo).
+- [ ] Cada test crea sus datos y pasa en paralelo y en orden aleatorio.
+- [ ] Reintentos ≤ 2 y los tests que solo pasan al reintentar se tratan como fallos.
+- [ ] Reloj, zona horaria, aleatoriedad, animaciones y *viewport* controlados; terceros simulados.
+- [ ] Red simulada con MSW según la API real, con casos de error, vacío y lentitud.
+- [ ] Ningún test sin aserción ni con `toBeTruthy()` como única comprobación; ningún *snapshot* de página entera.
+- [ ] Muchos tests de integración y pocos E2E de los flujos críticos, en móvil y escritorio, con axe.
+- [ ] Sesión reutilizada en los E2E (`storageState`, `cy.session`) y credenciales desde variables de entorno.
+- [ ] Sin `.only`: `forbidOnly` en CI y `no-focused-tests` en ESLint; todos los tests corren en cada PR.
+- [ ] Cada test generado por IA se revisó: ¿fallaría si se rompe la funcionalidad?
+
 ## SEO (si la web es pública)
 Detalle en [seo.md](seo.md).
 

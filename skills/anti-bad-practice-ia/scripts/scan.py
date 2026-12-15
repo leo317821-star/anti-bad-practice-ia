@@ -4,8 +4,8 @@
 Busca dos tipos de problemas:
   * Frontend: señales de UI "AI slop" y fallos funcionales o de accesibilidad
     (códigos V*, E*, F* de references/antipatrones.md, W* de
-    references/accesibilidad.md, B* de references/seo.md y N* de
-    references/rendimiento-frontend.md).
+    references/accesibilidad.md, B* de references/seo.md, N* de
+    references/rendimiento-frontend.md y Q* de references/testing-frontend.md).
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -1431,6 +1431,107 @@ def frontperf_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+TEST_FILE = re.compile(r"(?:[._-](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$)|(?:^|/)(?:__tests__|cypress|e2e|playwright)/.*\.[cm]?[jt]sx?$")
+WEB_MATCHERS = (r"toBe(?:Visible|Hidden|Enabled|Disabled|Checked|Focused|Editable|Empty|Attached|InViewport)|"
+                r"toHave(?:Text|URL|Title|Count|Value|Values|Attribute|Class|CSS|Id|Screenshot|AccessibleName|"
+                r"AccessibleDescription|Role|JSProperty)|toContainText")
+# (id, severidad, mensaje, arreglo, patrón) — solo para archivos de test del frontend
+TEST_RULES = [
+    ("Q15", "alta", "Test con .only/fit: solo se ejecuta ese y el resto pasa en verde",
+     "Quítalo; forbidOnly en Playwright y no-focused-tests en ESLint",
+     re.compile(r"\b(?:it|test|describe|context|suite)\.only\s*\(|\bf(?:it|describe)\s*\(")),
+    ("Q4", "media", "Espera fija en un test",
+     "Espera a una condición: await expect(...).toBeVisible(), findBy…, waitForResponse, cy.wait(\"@alias\")",
+     re.compile(r"\bwaitForTimeout\s*\(|\bcy\.wait\(\s*\d|new\s+Promise\(\s*\(?\s*\w+\s*\)?\s*=>\s*setTimeout\(|\bsleep\(\s*\d")),
+    ("Q3", "baja", "fireEvent en vez de userEvent",
+     "const user = userEvent.setup(); await user.click(...)",
+     re.compile(r"\bfireEvent\.(?:click|change|input|keyDown|keyUp|keyPress|submit|focus|blur|mouseOver|pointerDown)\s*\(")),
+    ("Q3", "media", "userEvent sin await (la acción no ha terminado cuando se comprueba)",
+     "await user.click(...) / await user.type(...)",
+     re.compile(r"^(?!.*\bawait\b)(?!.*\breturn\b).*\b(?:user|userEvent)\.(?:click|dblClick|type|keyboard|hover|unhover|selectOptions|clear|upload|tab|paste|pointer)\s*\(")),
+    ("Q5", "media", "waitFor vacío",
+     "Espera a algo concreto: await screen.findByRole(...)",
+     re.compile(r"\bwaitFor\(\s*\(\)\s*=>\s*\{\s*\}\s*\)")),
+    ("Q5", "baja", "waitFor con getBy dentro",
+     "await screen.findBy…(...) hace lo mismo y es más claro",
+     re.compile(r"\bwaitFor\(\s*\(\)\s*=>\s*(?:screen\.)?getBy\w+\(")),
+    ("Q1", "media", "Selector frágil (estructura, XPath o clase generada)",
+     "getByRole / getByLabel / getByText; data-testid como último recurso",
+     re.compile(r":nth-(?:child|of-type)\(|\bxpath=|locator\(\s*[\"'`]//|\.(?:css|sc|jsx|emotion)-[a-zA-Z0-9]{4,}\b")),
+    ("Q1", "baja", "Búsqueda por selector CSS en vez de por rol o etiqueta",
+     "screen.getByRole(...) / page.getByRole(...) / cy.findByRole(...)",
+     re.compile(r"\b(?:container|document|baseElement)\.querySelector(?:All)?\(|\bcy\.get\(\s*[\"'`](?:[.#]|div|span|button|input|a\b)|\bpage\.(?:locator|\$\$?)\(\s*[\"'`](?:[.#]|div|span|button)")),
+    ("Q2", "media", "Test de la implementación (Enzyme, estado interno)",
+     "Testing Library: comprueba lo que se ve y lo que pasa",
+     re.compile(r"""from\s+["']enzyme["']|\bshallow\(\s*<|\.(?:state|instance|setState)\(\s*\)|\.setState\(""")),
+    ("Q9", "baja", "fetch mockeado a mano",
+     "MSW con respuestas basadas en la API real (incluye errores y lentitud)",
+     re.compile(r"\b(?:global|globalThis|window)\.fetch\s*=|\b(?:vi|jest)\.spyOn\(\s*(?:global|globalThis|window)\s*,\s*[\"']fetch|vi\.stubGlobal\(\s*[\"']fetch")),
+    ("Q10", "media", "Aserción que no puede fallar",
+     "Comprueba un comportamiento concreto: texto, estado, petición",
+     re.compile(r"expect\(\s*true\s*\)\.toBe(?:Truthy)?\(\s*(?:true)?\s*\)|expect\(\s*(?:container|wrapper|component|baseElement|view|rendered|screen)\s*\)\.(?:toBeTruthy|toBeDefined|toBeInTheDocument)\(\)|expect\(\s*(?:render|mount)\(")),
+    ("Q11", "baja", "Snapshot de una página o componente entero",
+     "Aserciones explícitas; para el aspecto, toHaveScreenshot en un entorno fijo",
+     re.compile(r"expect\(\s*(?:container|baseElement|asFragment\(\)|tree|wrapper|document\.body|component|view|html)\s*(?:\.\w+)?\s*\)\.toMatch(?:Inline)?Snapshot\(")),
+    ("Q14", "media", "Contraseña escrita en el test",
+     "Usuarios de prueba creados en el test y credenciales desde variables de entorno",
+     re.compile(r"""(?:fill|type)\(\s*[^,]*(?:password|contrase|pass)\w*[^,]*,\s*["'][^"'${}]{6,}["']""", re.I)),
+]
+
+
+def frontest_checks(texts: dict[str, str]) -> list[dict]:
+    """Testing del frontend (Q*): solo archivos de test JS/TS y la configuración de Playwright/Cypress."""
+    out = []
+    tests = {}
+    for path, text in texts.items():
+        norm = path.replace("\\", "/")
+        name = os.path.basename(norm)
+        if re.match(r"playwright\.config\.[cm]?[jt]s$", name):
+            m = re.search(r"\bretries\s*:\s*(?:process\.env\.CI\s*\?\s*)?([3-9]|\d{2,})", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "Q7", "media",
+                                   f"retries: {m.group(1)} (esconde tests inestables)",
+                                   "Como mucho 1–2 en CI y --fail-on-flaky-tests", m.group(0)))
+            if "forbidOnly" not in text:
+                out.append(finding(path, 0, "Q15", "baja", "playwright.config sin forbidOnly",
+                                   "forbidOnly: !!process.env.CI"))
+            continue
+        if re.match(r"cypress\.config\.[cm]?[jt]s$", name):
+            m = re.search(r"\brunMode\s*:\s*([3-9]|\d{2,})|\bretries\s*:\s*([3-9]|\d{2,})", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "Q7", "media", "Demasiados reintentos en Cypress",
+                                   "Como mucho 1–2 y arregla la causa de la inestabilidad", m.group(0)))
+            continue
+        if not TEST_FILE.search(norm):
+            continue
+        tests[path] = text
+        playwright = "@playwright/test" in text
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in TEST_RULES:
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0)))
+            # Q5: aserción web de Playwright sin await (pasa sin comprobar nada)
+            if playwright and re.search(r"\bexpect\((?!.*\bawait\b).*\)\s*(?:\.not)?\.(?:" + WEB_MATCHERS + r")\s*\(", line) \
+                    and not re.search(r"\b(?:await|return)\b", line.split("expect(")[0]):
+                out.append(finding(path, n, "Q5", "alta", "Aserción de Playwright sin await: el test no comprueba nada",
+                                   "await expect(...).toBeVisible(); activa no-floating-promises", line.strip()[:90]))
+        # Q10: archivo con tests y ninguna aserción
+        if re.search(r"\b(?:it|test)\s*\(", text) and not re.search(
+                r"\bexpect\b|\bassert\b|\.should\(|\bcy\.(?:contains|findBy)|toMatch|toHave", text):
+            out.append(finding(path, 0, "Q10", "media", "Archivo de tests sin ninguna aserción",
+                               "Cada test comprueba un resultado concreto"))
+    # Q13: hay tests de interfaz pero ninguna comprobación de accesibilidad
+    joined = "\n".join(tests.values())
+    if tests and re.search(r"@testing-library|@playwright/test|cypress", joined) \
+            and not re.search(r"axe|toHaveNoViolations|checkA11y|AxeBuilder", joined):
+        out.append(finding("(proyecto)", 0, "Q13", "baja", "Los tests de interfaz no comprueban la accesibilidad",
+                           "jest-axe / vitest-axe o @axe-core/playwright en las pantallas principales"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1469,6 +1570,7 @@ def main() -> int:
     findings.extend(a11y_checks(front_texts))
     findings.extend(seo_checks(texts))
     findings.extend(frontperf_checks(front_texts))
+    findings.extend(frontest_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
