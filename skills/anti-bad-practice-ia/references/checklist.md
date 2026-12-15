@@ -73,3 +73,18 @@ Detalle en [codigo-antipatrones.md](codigo-antipatrones.md) y [codigo-buenas-pra
 - [ ] Ejecuté los tests, el linter y el comprobador de tipos antes de decir que funciona.
 - [ ] Una persona revisó y entiende el cambio.
 - [ ] `python scripts/scan.py <ruta>` no da hallazgos de severidad **alta**.
+
+## Legal (antes de publicar)
+Detalle en [legal.md](legal.md). No es asesoría jurídica: depende del país.
+
+- [ ] Ningún rastreador ni recurso de terceros que se cargue antes del consentimiento (fuentes alojadas en tu servidor, vídeos y mapas tras un clic).
+- [ ] Si hay aviso de cookies: «Rechazar todo» en la primera capa, igual de visible que «Aceptar todo».
+- [ ] Hay política de privacidad basada en los datos reales, enlazada desde el pie y desde cada formulario.
+- [ ] Los formularios piden solo lo necesario y sus casillas de consentimiento están desmarcadas.
+- [ ] Hay aviso legal con la identificación del titular, si hay actividad económica en la UE.
+- [ ] Si es una tienda: precio final, gastos de envío, condiciones y derecho de desistimiento.
+- [ ] No hay reseñas, testimonios, cifras ni logos inventados.
+- [ ] Imágenes, fuentes, iconos y código tienen licencia válida y hay constancia de ella.
+- [ ] Se cumple la accesibilidad AA, sin overlays.
+- [ ] Si hay chatbot o contenido generado por IA de interés público, se indica.
+- [ ] `python scripts/scan.py <ruta>` no da hallazgos L de severidad **alta**.

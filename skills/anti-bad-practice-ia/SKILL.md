@@ -1,6 +1,6 @@
 ---
 name: anti-bad-practice-ia
-description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1. También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
+description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1; y (3) al publicar o revisar una web o app que recoge datos, usa cookies, analítica, fuentes o vídeos de terceros, formularios, reseñas, imágenes o un chatbot, para cumplir la parte legal (RGPD y cookies, política de privacidad, aviso legal, accesibilidad EAA/ADA, reseñas falsas, licencias, Reglamento de IA). También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
 license: MIT
 compatibility: claude-code, opencode
 ---
@@ -17,9 +17,21 @@ Cuando el prompt es vago, los modelos usan **lo promedio**. En diseño eso es de
 | [references/buenas-practicas.md](references/buenas-practicas.md) | Vayas a diseñar o construir UI (siempre antes de escribir código) |
 | [references/codigo-antipatrones.md](references/codigo-antipatrones.md) | Vayas a revisar código de backend, APIs, scripts, tests o datos |
 | [references/codigo-buenas-practicas.md](references/codigo-buenas-practicas.md) | Vayas a escribir o corregir ese código |
+| [references/legal.md](references/legal.md) | La web recoja datos, use cookies, analítica o recursos de terceros, venda, muestre reseñas o imágenes, o tenga un chatbot; y siempre antes de publicar |
 | [references/tendencias.md](references/tendencias.md) | Pregunten por tendencias, generative UI, MCP o herramientas |
 | [references/checklist.md](references/checklist.md) | Antes de dar por terminado cualquier cambio (UI o código) |
 | [references/fuentes.md](references/fuentes.md) | Necesites citar de dónde sale una regla |
+
+## Siempre, antes de publicar: la parte legal
+
+La IA añade analítica, Google Fonts o vídeos que se cargan solos y olvida la privacidad. **«Lo escribió la IA» no sirve como defensa: responde el titular.** Por defecto:
+- **Nada de terceros sin necesidad**: fuentes y scripts alojados en tu servidor; vídeos y mapas tras un clic; ningún rastreador antes del consentimiento (en la UE, «Rechazar» igual de visible que «Aceptar» en la primera capa).
+- **Formularios**: solo los datos necesarios, casillas **desmarcadas** y un enlace a la política de privacidad.
+- **Política de privacidad** basada en los datos reales y **aviso legal** si hay actividad económica en la UE.
+- **Nada inventado**: ni reseñas, ni testimonios, ni cifras, ni logos de clientes. Imágenes, fuentes e iconos con licencia.
+- **Accesibilidad AA** real, sin *overlays*. Si hay chatbot de IA, **avisar de que es una IA**.
+
+No es asesoría jurídica: depende del país. Detalle y fuentes en [legal.md](references/legal.md).
 
 ## Si la tarea es de código (no UI)
 

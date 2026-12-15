@@ -194,6 +194,68 @@ CODE_RULES = [
 # Dependencias con versión abierta en package.json
 DEP_OPEN = re.compile(r'"[@\w./-]+"\s*:\s*"(?:\*|latest|x|>=?\s*\d[^"]*)"')
 
+# Reglas legales (references/legal.md). Se aplican a archivos de frontend y PHP.
+TRACKERS = (r"googletagmanager\.com|google-analytics\.com|\bgtag\s*\(|connect\.facebook\.net|\bfbq\s*\("
+            r"|static\.hotjar\.com|clarity\.ms|analytics\.tiktok\.com|snap\.licdn\.com|cdn\.segment\.com"
+            r"|\bmixpanel\b|plausible\.io/js|cdn\.amplitude\.com")
+LEGAL_RULES = [
+    Rule("L1", "media", "Script de seguimiento o analítica",
+         "Cárgalo solo tras el consentimiento (UE) o usa analítica sin cookies alojada por ti",
+         r(TRACKERS)),
+    Rule("L3", "media", "Recurso de terceros que envía la IP del visitante (Google Fonts)",
+         "Aloja las fuentes en tu servidor (sentencia de Múnich, 2022)",
+         r(r"fonts\.googleapis\.com|fonts\.gstatic\.com")),
+    Rule("L3", "media", "Vídeo o mapa incrustado que se carga sin consentimiento",
+         "Vista previa con botón «Cargar…»; para YouTube usa youtube-nocookie.com",
+         r(r"""<iframe\b[^>]*src=["'][^"']*(?:youtube\.com/embed|player\.vimeo\.com|google\.[a-z.]+/maps|maps\.google\.)""")),
+    Rule("L3", "baja", "reCAPTCHA de Google (envía datos a Google)",
+         "Infórmalo en la política de privacidad o usa una alternativa sin rastreo",
+         r(r"google\.com/recaptcha|recaptcha/api\.js")),
+    Rule("L5", "alta", "Casilla de consentimiento premarcada",
+         "Desmarcada por defecto: una casilla premarcada no es consentimiento (TJUE, Planet49)",
+         r(r"""(?=.*\b(?:newsletter|marketing|consent\w*|consiento|acepto|accept\w*|terms|t[eé]rminos|privac\w*|promo\w*|ofertas|publicidad|suscrib\w*|subscrib\w*)\b)"""
+           r"""(?=.*type=["']?checkbox)(?=.*(?:\bchecked\b|defaultChecked|:checked=["']true))""")),
+    Rule("L15", "media", "Overlay de accesibilidad",
+         "No garantiza el cumplimiento; arregla el HTML y el CSS (WCAG AA)",
+         r(r"accessibe\.com|acsbapp\.com|cdn\.userway\.org|userway\.org/widget|wsmcdn\.audioeye\.com|equalweb\.com|accessiway")),
+    Rule("L10", "baja", "Contenido de relleno o testimonio inventado",
+         "Contenido real o nada; las reseñas falsas son ilegales (FTC 2024, UE)",
+         r(r"\blorem ipsum\b|\b(?:john|jane) (?:doe|smith)\b|\bacme (?:inc|corp)\b")),
+]
+LEGAL_EXTS = FRONT_EXTS | {".php"}
+PRIVACY_LINK = re.compile(r"privacidad|privacy|datenschutz|confidentialit|protecci[oó]n de datos", re.I)
+LEGAL_NOTICE = re.compile(r"aviso legal|legal notice|impressum|mentions l[eé]gales|t[eé]rminos|terms", re.I)
+CONSENT_HINT = re.compile(r"consent|cookiebot|onetrust|usercentrics|klaro|tarteaucitron|cookieyes|iubenda|"
+                          r"complianz|didomi|termly|osano|orestbida|cookie-?consent|cookie-?banner", re.I)
+DATA_INPUT = re.compile(r"""type=["']?(?:email|tel)\b|name=["']?(?:e-?mail|correo|phone|telefono|tel[eé]fono|nombre|name|dni|address|direcci[oó]n)\b""", re.I)
+ADMIN_PATH = re.compile(r"[\\/](?:admin|dashboard|panel|backoffice|wp-admin)[\\/]", re.I)
+
+
+def legal_checks(texts: dict[str, str]) -> list[dict]:
+    """Comprobaciones legales a nivel de proyecto (L1, L4)."""
+    out = []
+    public = {k: v for k, v in texts.items()
+              if os.path.splitext(k)[1].lower() in LEGAL_EXTS and not ADMIN_PATH.search(k)}
+    if not public:
+        return out
+    joined = "\n".join(public.values())
+    trackers = re.search(TRACKERS, joined, re.I)
+    collects = [k for k, v in public.items() if re.search(r"<form\b", v, re.I) and DATA_INPUT.search(v)]
+    if trackers and not CONSENT_HINT.search(joined):
+        out.append(finding("(proyecto)", 0, "L1", "alta",
+                           f"Hay seguimiento ({trackers.group(0)}) y ningún gestor de consentimiento",
+                           "En la UE: no cargues rastreadores sin consentimiento (Rechazar = Aceptar en la 1.ª capa)"))
+    if (trackers or collects) and not PRIVACY_LINK.search(joined):
+        why = "analítica" if trackers else f"formularios con datos personales ({os.path.basename(collects[0])})"
+        out.append(finding("(proyecto)", 0, "L4", "media",
+                           f"Hay {why} pero ninguna política de privacidad enlazada",
+                           "Política de privacidad basada en los datos reales, enlazada en el pie y en cada formulario"))
+    if (trackers or collects) and not LEGAL_NOTICE.search(joined):
+        out.append(finding("(proyecto)", 0, "L8", "baja",
+                           "No se encuentra aviso legal ni términos (identificación del titular)",
+                           "En la UE, si hay actividad económica: aviso legal con titular, NIF, domicilio y contacto"))
+    return out
+
 
 def iter_files(paths: list[str]):
     for p in paths:
@@ -229,7 +291,8 @@ def scan_file(path: str) -> tuple[list[dict], str]:
     for n, line in enumerate(lines, 1):
         if IGNORE_MARK in line:
             continue
-        rules = (LINE_RULES if front else []) + CODE_RULES
+        rules = (LINE_RULES if front else []) + CODE_RULES \
+            + (LEGAL_RULES if os.path.splitext(path)[1].lower() in LEGAL_EXTS else [])
         for rule in rules:
             m = rule.pattern.search(line)
             if not m:
@@ -657,6 +720,7 @@ def main() -> int:
     findings.extend(project_checks(front_texts))
     findings.extend(css_checks(front_texts))
     findings.extend(dead_code_checks(texts))
+    findings.extend(legal_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

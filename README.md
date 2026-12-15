@@ -11,9 +11,12 @@ Skill para **Claude Code** y **OpenCode** que evita y corrige las malas práctic
 - **Antipatrones** respaldados por estudios: seguridad (Veracode: el 45 % de las tareas con vulnerabilidades del OWASP Top 10), paquetes inventados (*slopsquatting*), duplicación (GitClear: +81 %), *code smells*, excepciones tragadas, tests trucados o saltados (EvilGenie), consultas N+1 y bucles de agente sin revisión humana.
 - **Buenas prácticas** para corregir cada uno, basadas en OWASP y en prácticas de ingeniería habituales, más la configuración recomendada de repo y CI.
 
+### Legal (webs y apps)
+- **Malas prácticas legales** típicas de las webs hechas con IA y cómo corregirlas: rastreadores antes del consentimiento, avisos de cookies con patrones oscuros (CNIL), Google Fonts y vídeos incrustados que envían la IP (sentencia de Múnich), casillas premarcadas (*Planet49*), falta de política de privacidad o aviso legal (RGPD, LSSI), reseñas falsas (norma de la FTC de 2024), licencias de imágenes y código, Reglamento de IA (art. 50) y accesibilidad como obligación legal (Ley de Accesibilidad Europea, ADA, *overlays*). No es asesoría jurídica.
+
 ### Para ambos
 - **Checklist** de revisión final (UI y código).
-- **Escáner** (`scan.py`, Python sin dependencias) para HTML/CSS/JS/TS/Vue/Svelte/Astro y Python, Go, Java, Kotlin, PHP, Ruby, C#, Rust, SQL, shell y archivos de configuración. Detecta secretos, inyección SQL, `eval`/shell, deserialización insegura, TLS desactivado, hashes débiles, CORS abierto, datos sensibles en logs, excepciones tragadas, peticiones sin timeout, tests saltados, versiones sin fijar o sin lockfile, **código muerto** (imports, funciones y clases sin usar en Python, JS/TS y PHP, y código inalcanzable en Python), y los antipatrones de UI, incluido el **contraste** de texto (4.5:1) y del anillo de foco (3:1) calculado desde tu CSS y sus variables, y las animaciones decorativas en `:hover`.
+- **Escáner** (`scan.py`, Python sin dependencias) para HTML/CSS/JS/TS/Vue/Svelte/Astro y Python, Go, Java, Kotlin, PHP, Ruby, C#, Rust, SQL, shell y archivos de configuración. Detecta secretos, inyección SQL, `eval`/shell, deserialización insegura, TLS desactivado, hashes débiles, CORS abierto, datos sensibles en logs, excepciones tragadas, peticiones sin timeout, tests saltados, versiones sin fijar o sin lockfile, **riesgos legales** (rastreadores sin gestor de consentimiento, Google Fonts, YouTube y Maps incrustados, casillas de consentimiento premarcadas, *overlays* de accesibilidad, testimonios de relleno y falta de política de privacidad o aviso legal), **código muerto** (imports, funciones y clases sin usar en Python, JS/TS y PHP, y código inalcanzable en Python), y los antipatrones de UI, incluido el **contraste** de texto (4.5:1) y del anillo de foco (3:1) calculado desde tu CSS y sus variables, y las animaciones decorativas en `:hover`.
 
 ```
 skills/anti-bad-practice-ia/
@@ -24,6 +27,7 @@ skills/anti-bad-practice-ia/
 │   ├── buenas-practicas.md          # UI
 │   ├── codigo-antipatrones.md       # backend, tests, datos, dependencias, proceso
 │   ├── codigo-buenas-practicas.md
+│   ├── legal.md                     # privacidad, cookies, aviso legal, reseñas, licencias, IA, accesibilidad
 │   ├── checklist.md
 │   └── fuentes.md
 └── scripts/scan.py
