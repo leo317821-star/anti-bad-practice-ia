@@ -57,7 +57,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | R2 | **Capturar todo** sin distinguir el tipo de error | `except Exception:` o `catch (e)` genéricos que lo convierten todo en el mismo error |
 | R3 | **Valores de reserva silenciosos** que ocultan el fallo | `return default` o datos inventados cuando algo falla, en vez de un error claro |
 | R4 | **Reintentos sin límite** y llamadas sin timeout | `while True: try ...`, `fetch` sin `AbortSignal`, peticiones HTTP sin `timeout` |
-| R5 | **Errores sin contexto** | `raise Exception("error")` o `throw new Error("failed")` sin decir qué falló ni con qué |
+| R5 | **Errores sin contexto** (y en producción, [errores-observabilidad.md](errores-observabilidad.md), O1–O16) | `raise Exception("error")` o `throw new Error("failed")` sin decir qué falló ni con qué |
 
 ## 🧪 Tests (T)
 

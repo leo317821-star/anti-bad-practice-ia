@@ -1,0 +1,55 @@
+# Errores y observabilidad en producción: malas prácticas de la IA y cómo corregirlas
+
+La regla de fondo: **en producción, lo que no se ve no se arregla.** La IA escribe el código para el caso que funciona y lo prueba en local, con la consola abierta. En producción no hay consola. Un error en un componente deja la pantalla en blanco, la API responde `200` con `{ error }`, los logs son `console.log("aquí")` y nadie se entera de nada hasta que escribe un cliente enfadado.
+
+Lo básico de los errores en el código está en R1–R5 (excepciones tragadas, capturar todo, valores de reserva, reintentos sin límite, errores sin contexto) y S10 (datos sensibles en los logs) de [codigo-antipatrones.md](codigo-antipatrones.md); los estados de error de la interfaz, en F2, F3 y F12; la observabilidad de las llamadas a un LLM, en I16. Aquí está lo que pasa **cuando la app ya está publicada**. Los códigos O (de observabilidad) sirven para enlazar con el escáner y con la [checklist](checklist.md).
+
+## Lo que dicen los datos
+- **Fallos silenciosos**: las revisiones de apps hechas con IA coinciden en que el problema más grave y común es que **fallan sin avisar**: faltan los *error boundaries*, el `catch` solo escribe en la consola y sigue con datos corruptos, y el registro de logs es superficial o no existe. Los reintentos, *timeouts* y límites de peticiones tampoco aparecen salvo que se pidan.
+- **Alertas que no sirven**: un estudio de BigPanda sobre 130 grandes organizaciones encontró que **solo el 18 % de las incidencias que generaban alertas requería alguna acción**. Demasiadas alertas acaban igual que ninguna: se ignoran.
+
+---
+
+## 💥 Errores
+
+| # | Mala práctica | Lo correcto |
+|---|---|---|
+| O1 | **Pantalla en blanco**: un error en un componente tumba la app entera porque no hay ***error boundary*** (React), ni `error.tsx` (Next.js App Router), ni `errorCaptured`/`onErrorCaptured` (Vue), ni `+error.svelte` (SvelteKit). | *Error boundaries* **por zonas** (la página, cada panel independiente, cada *widget* de terceros), `error.tsx` y `global-error.tsx` en Next.js, y una pantalla de error con **reintentar** y volver al inicio (F3). Cada error capturado se **reporta** (O8). |
+| O2 | **Errores que se escapan**: promesas sin `catch` (`unhandledrejection`), *handlers* `async` en Express 4 sin `try` (la petición se queda colgada), ningún *middleware* de errores, o `process.on("uncaughtException", () => {})` que traga el error y sigue con el proceso en un estado roto. | **Un sitio central** para los errores: el *middleware* de errores de Express (`(err, req, res, next)`) con Express 5 o un *wrapper* para `async`, el *exception handler* de FastAPI o Nest. `unhandledrejection` y `error` del navegador, reportados. Ante un error no capturado en el servidor: **registrar, reportar y terminar el proceso** para que el orquestador lo reinicie limpio. |
+| O3 | **Mensajes de error inútiles o peligrosos**: «Algo salió mal» sin nada más, o al revés, la traza, el SQL o `err.message` del servidor enviados al usuario (S10). | Al usuario: **qué pasó, qué puede hacer y un código de referencia** («No se pudo guardar. Inténtalo de nuevo. Referencia: 7F3A-21»), que es el **ID de la petición** (O7). Al log y al sistema de errores: todo el detalle. Al cliente nunca le llegan trazas ni mensajes internos. |
+| O4 | **Errores de API inconsistentes**: `200 OK` con `{ "error": "..." }`, `500` para todo (también para un formulario mal rellenado), cada *endpoint* con un formato de error distinto. El frontend no puede distinguir un fallo de validación de una caída. | **Códigos HTTP correctos** (400/422 validación, 401/403, 404, 409 conflicto, 429, 5xx solo para fallos del servidor) y **un formato único** de error, por ejemplo *Problem Details* (RFC 9457: `type`, `title`, `status`, `detail`, más los errores por campo). Errores esperados (validación) y no esperados (fallos) tratados por separado. |
+
+## 📜 Logs y trazas
+
+| # | Mala práctica | Lo correcto |
+|---|---|---|
+| O5 | **`console.log` y `print` como sistema de logs**: texto libre, sin nivel ni fecha, `console.log("aquí", data)` de depuración que llega a producción, mensajes imposibles de buscar o filtrar. | **Un *logger* estructurado** (pino, winston, structlog, loguru, `logging` con JSON) con **niveles** (`debug` desactivado en producción) y **campos** fijos: `request_id`, ruta, usuario (seudonimizado), duración, resultado. Una línea por evento, en JSON. El linter prohíbe `console.log` en el código de la app (`no-console`). |
+| O6 | **Logs de más o de menos**: el cuerpo entero de cada petición y respuesta, logs dentro de bucles, `DEBUG` en producción (coste, ruido y datos personales, S10); o al revés, **nada** en los caminos de error y en las acciones importantes. | Se registra **lo que hace falta para entender un fallo**: inicio y fin de cada petición con estado y duración, cada error con su contexto, cada acción de negocio importante. Nada de contraseñas, *tokens* ni datos personales completos (S10). Muestreo para lo muy frecuente y **retención definida** (O15). |
+| O7 | **Sin forma de seguir una petición**: no hay ID de petición; un error del navegador, una línea de log de la API y un fallo en una tarea en segundo plano no se pueden relacionar. | **ID de petición o de traza** generado en la entrada (o recibido en `traceparent`), propagado a las llamadas internas, a las colas y a los logs, devuelto en una cabecera (`X-Request-Id`) y mostrado en los errores al usuario (O3). Para varios servicios, **OpenTelemetry**. |
+
+## 📡 Monitorización
+
+| # | Mala práctica | Lo correcto |
+|---|---|---|
+| O8 | **Nadie se entera de los errores**: sin herramienta de seguimiento, los errores del navegador son invisibles y los del servidor se pierden en los logs; o sí la hay, pero sin *source maps* (trazas minificadas ilegibles), sin versión ni entorno, y llena de ruido de extensiones y *bots*. | **Seguimiento de errores** en el frontend y en el backend (Sentry, Rollbar, Bugsnag, Honeybadger, o OpenTelemetry con tu propio *backend*), con ***source maps* subidos de forma privada** (X7), versión (*release*) y entorno, errores agrupados, ruido filtrado, y **avisos** al equipo para los errores nuevos. Sin enviar datos personales (`sendDefaultPii` desactivado). |
+| O9 | **Sin métricas, o alertas que nadie lee**: no se sabe la latencia, la tasa de error ni la carga; o una alerta por cada error, a todas horas y a todo el mundo, hasta que se silencian. | **Pocas métricas que importan** (por servicio: peticiones, errores y duración; saturación de recursos) y **objetivos** (SLO: «el 99,5 % de las peticiones responde bien en menos de 500 ms»). Alertas **sobre lo que nota el usuario** (tasa de error, latencia p95, la web caída), con un responsable y un *runbook* (O16). |
+| O10 | ***Health checks* que mienten o tumban todo**: `/health` que siempre devuelve `200` aunque la base de datos no responda; o uno que comprueba todas las dependencias externas, de forma que si cae un servicio secundario, el orquestador reinicia todas las instancias. | **Dos comprobaciones**: *liveness* (el proceso responde, sin dependencias) y *readiness* (puede atender: base de datos y lo imprescindible, con *timeouts* cortos). Las dependencias opcionales no deciden si la instancia está viva. |
+| O11 | **Tareas que fallan en silencio**: *cron jobs*, colas y *webhooks* sin ningún aviso cuando dejan de ejecutarse o fallan; mensajes que se pierden después de varios reintentos. | **Latido** de cada tarea programada (un monitor que avisa si no se ejecuta a su hora), **cola de mensajes fallidos** (*dead letter queue*) con alerta, y un **monitor externo** de disponibilidad de la web y la API (desde fuera de tu infraestructura). |
+
+## 🛡️ Resiliencia y proceso
+
+| # | Mala práctica | Lo correcto |
+|---|---|---|
+| O12 | **Fallos en cascada**: si cae el servicio de recomendaciones, de pagos o de mapas, cae la página entera; sin *timeouts* (R4), cada petición espera hasta agotar los recursos. | ***Timeouts* en toda llamada externa**, **degradar** en vez de fallar (la página sin recomendaciones, el mapa sustituido por la dirección), cortacircuitos (*circuit breaker*) para las dependencias inestables y límites de concurrencia. |
+| O13 | **Apagado brusco**: el proceso ignora `SIGTERM`; en cada despliegue se cortan peticiones a medias, se pierden tareas en curso y se quedan conexiones abiertas. | ***Graceful shutdown***: al recibir `SIGTERM`, dejar de aceptar peticiones (*readiness* a falso), terminar las que están en curso con un límite de tiempo, cerrar las conexiones a la base de datos y a las colas, y salir. |
+| O14 | **Acciones sensibles sin rastro**: inicios de sesión, cambios de permisos, pagos, exportaciones y borrados sin registro; ante un incidente o una reclamación no se puede saber quién hizo qué. | **Registro de auditoría** separado de los logs técnicos: quién, qué, sobre qué recurso, cuándo y desde dónde, **inalterable** (solo añadir) y con su propia retención. |
+| O15 | **Retención sin decidir**: logs guardados para siempre con datos personales (choca con el RGPD) o borrados en 24 horas (no sirven para investigar); la factura de logs crece sin control. | **Retención definida por tipo**: logs técnicos de días o semanas, auditoría según la ley o el contrato, métricas agregadas más tiempo. Datos personales minimizados (S10) y mencionados en la política de privacidad (L4). Presupuesto y alertas de volumen. |
+| O16 | **Sin proceso ante incidentes**: alertas sin instrucciones, nadie de guardia, nadie comprobó que las alertas llegan, no se aprende de los fallos; los clientes se enteran antes que el equipo. | Un ***runbook*** por alerta (qué mirar y qué hacer), un responsable, **probar las alertas** (provocar un error en un entorno de pruebas y comprobar que avisa), una **página de estado** para los usuarios y un **análisis posterior sin culpables** tras cada incidente, con tareas concretas. |
+
+---
+
+## Prompt útil
+
+> Añade *error boundaries* por zonas (y `error.tsx` si es Next.js) con pantalla de reintentar. Gestiona los errores del servidor en un solo *middleware* con códigos HTTP correctos y formato *Problem Details*; al usuario, un mensaje claro y el ID de la petición, nunca la traza. Usa un *logger* estructurado en JSON con niveles y `request_id`, sin datos personales ni `console.log`. Integra el seguimiento de errores con *source maps* privados, versión y entorno. Añade `/livez` y `/readyz`, *timeouts* en las llamadas externas, degradación si falla un servicio secundario y apagado ordenado con `SIGTERM`.
+
+Ejecuta `python scripts/scan.py <ruta>`: los hallazgos O señalan lo que se puede detectar en el código (apps de React o Next.js sin *error boundary* ni `error.tsx`, Express sin *middleware* de errores, `uncaughtException` que no termina el proceso, `err.stack` o `err.message` enviados al cliente, `200` con `{ error }`, demasiados `console.log` o `print`, *backend* sin *logger* estructurado, sin ID de petición, sin seguimiento de errores, `sendDefaultPii: true`, sin *health check* y sin gestión de `SIGTERM`).

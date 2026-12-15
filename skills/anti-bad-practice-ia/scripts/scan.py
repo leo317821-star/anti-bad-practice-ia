@@ -9,6 +9,8 @@ Busca dos tipos de problemas:
   * Apps que usan un LLM: códigos I* de references/apps-llm.md.
   * TypeScript y arquitectura del frontend: códigos C* de
     references/typescript-arquitectura.md.
+  * Errores y observabilidad en producción: códigos O* de
+    references/errores-observabilidad.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -1794,6 +1796,103 @@ def ts_arch_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+BACKEND_FW = re.compile(r"""(?:from\s+["']|require\(\s*["'])(?:express|fastify|koa|hono|@nestjs/core|@hapi/hapi)["']"""
+                        r"""|^\s*(?:from|import)\s+(?:flask|fastapi|django|starlette|aiohttp|sanic|litestar)\b""", re.M)
+
+
+def obs_checks(texts: dict[str, str]) -> list[dict]:
+    """Errores y observabilidad en producción (O*)."""
+    out = []
+    if not texts:
+        return out
+    joined = "\n".join(texts.values())
+    norm = {p: p.replace("\\", "/") for p in texts}
+    code = {p: t for p, t in texts.items()
+            if os.path.splitext(p)[1].lower() in (JS_EXTS | {".py", ".mts", ".cts"}) and not TEST_FILE.search(norm[p])}
+    backend = {p: t for p, t in code.items() if BACKEND_FW.search(t)}
+    # O1: app de React sin error boundary / Next.js App Router sin error.tsx
+    react = any(re.search(r"""from\s+["']react["']""", t) or p.endswith((".jsx", ".tsx")) for p, t in code.items())
+    if react and not re.search(r"ErrorBoundary|componentDidCatch|getDerivedStateFromError|react-error-boundary", joined):
+        app_pages = [p for p in code if re.search(r"/app/(?:.*/)?page\.[jt]sx?$", norm[p])]
+        has_error_file = any(re.search(r"/app/(?:.*/)?(?:global-)?error\.[jt]sx?$", norm[p]) for p in texts)
+        if app_pages and not has_error_file:
+            out.append(finding("(proyecto)", 0, "O1", "media", "Next.js App Router sin error.tsx ni global-error.tsx",
+                               "error.tsx por segmento y global-error.tsx, con reintentar y reporte del error"))
+        elif not app_pages:
+            out.append(finding("(proyecto)", 0, "O1", "media", "App de React sin ningún error boundary (un error deja la pantalla en blanco)",
+                               "react-error-boundary por zonas, con pantalla de reintentar y reporte del error"))
+    for path, text in code.items():
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            # O3: detalle interno del error enviado al cliente
+            m = re.search(r"\bres\.(?:status\(\s*\d+\s*\)\.)?(?:json|send)\(\s*[^;]*\b(?:err|error|e|ex)\.(?:stack|message)\b"
+                          r"|\breturn\b[^#\n]*traceback\.format_exc\(\)|detail\s*=\s*str\(\s*(?:e|err|exc|ex)\s*\)", line)
+            if m:
+                out.append(finding(path, n, "O3", "media", "Se envía al cliente el detalle interno del error",
+                                   "Al usuario, un mensaje claro y el ID de la petición; el detalle, al log y al seguimiento de errores",
+                                   m.group(0)[:90]))
+            # O4: 200 con un error dentro
+            m = re.search(r"\bres\.status\(\s*200\s*\)\.json\(\s*\{\s*(?:error|success\s*:\s*false|ok\s*:\s*false)"
+                          r"|\bstatus(?:_code)?\s*=\s*200\b[^\n]*[\"']error[\"']", line)
+            if m:
+                out.append(finding(path, n, "O4", "media", "Respuesta 200 que contiene un error",
+                                   "Código HTTP correcto (4xx/5xx) y un formato de error único (Problem Details, RFC 9457)",
+                                   m.group(0)[:90]))
+            # O8: datos personales enviados al seguimiento de errores
+            m = re.search(r"sendDefaultPii\s*:\s*true|send_default_pii\s*=\s*True", line)
+            if m:
+                out.append(finding(path, n, "O8", "media", "El seguimiento de errores envía datos personales",
+                                   "Desactívalo y añade solo el contexto necesario, seudonimizado", m.group(0)))
+        # O2: uncaughtException que no termina el proceso
+        m = re.search(r"process\.on\(\s*[\"'](?:uncaughtException|unhandledRejection)[\"']", text)
+        if m and not re.search(r"process\.exit\(|process\.exitCode\s*=|\bthrow\b", text[m.start():m.start() + 600]):
+            out.append(finding(path, line_of(text, m.start()), "O2", "media",
+                               "Se captura un error global y el proceso sigue en marcha",
+                               "Registra, reporta y termina el proceso (process.exit(1)) para que se reinicie limpio",
+                               m.group(0)))
+    if backend:
+        bj = "\n".join(backend.values()) + "\n" + "\n".join(code.values())
+        express = any(re.search(r"""["']express["']""", t) for t in backend.values())
+        # O2: Express sin middleware de errores
+        if express and not re.search(r"\(\s*(?:err|error|e)\s*(?::\s*\w+)?\s*,\s*req\b[^)]*,\s*res\b[^)]*,\s*next\b", bj) \
+                and not re.search(r"express-async-errors|express-async-handler", joined):
+            out.append(finding("(proyecto)", 0, "O2", "media", "Express sin middleware de errores",
+                               "app.use((err, req, res, next) => …) al final, y Express 5 o un wrapper para los handlers async"))
+        # O5: sin logger estructurado y con muchos console.log / print
+        if not re.search(r"\b(?:pino|winston|bunyan|log4js|consola|structlog|loguru)\b|logging\.getLogger|"
+                         r"logging\.config|new\s+Logger\(|@nestjs/common[^\n]*Logger|fastify\(\s*\{[^}]*logger", bj):
+            out.append(finding("(proyecto)", 0, "O5", "baja", "Backend sin logger estructurado",
+                               "pino, winston, structlog o logging en JSON, con niveles y request_id"))
+        prints = sum(len(re.findall(r"\bconsole\.(?:log|debug)\(", t)) + len(re.findall(r"^\s*print\(", t, re.M))
+                     for t in code.values())
+        if prints > 10:
+            out.append(finding("(proyecto)", 0, "O5", "baja", f"{prints} console.log/print en el código",
+                               "Logger con niveles; no-console en el linter"))
+        # O7: sin ID de petición ni trazas
+        if not re.search(r"request[-_]?id|requestId|x-request-id|correlation[-_]?id|traceparent|opentelemetry|"
+                         r"@vercel/otel|cls-rtracer|asgi[-_]correlation[-_]id|django[-_]guid", joined, re.I):
+            out.append(finding("(proyecto)", 0, "O7", "baja", "Sin ID de petición ni trazas",
+                               "request_id en cada log y en la cabecera X-Request-Id; OpenTelemetry si hay varios servicios"))
+        # O10: sin health check
+        if not re.search(r"""["'](?:/api)?/(?:health|healthz|livez|readyz|ready|ping|status)["']""", bj):
+            out.append(finding("(proyecto)", 0, "O10", "baja", "Sin endpoint de health check",
+                               "/livez (el proceso responde) y /readyz (base de datos y lo imprescindible)"))
+        # O13: sin apagado ordenado (servidores Node)
+        if any(re.search(r"\.listen\(", t) for p, t in backend.items() if not p.endswith(".py")) \
+                and "SIGTERM" not in joined and "lightship" not in joined and "terminus" not in joined:
+            out.append(finding("(proyecto)", 0, "O13", "baja", "El servidor no gestiona SIGTERM (apagado brusco en cada despliegue)",
+                               "Al recibir SIGTERM: dejar de aceptar, terminar lo que está en curso, cerrar conexiones y salir"))
+    # O8: sin seguimiento de errores
+    has_project = any(os.path.basename(p) in ("package.json", "pyproject.toml", "requirements.txt") for p in texts)
+    if has_project and (backend or react) and not re.search(
+            r"sentry|rollbar|bugsnag|honeybadger|highlight\.run|@highlight-run|datadog|dd-trace|newrelic|"
+            r"opentelemetry|@vercel/otel|appsignal|raygun|airbrake|logrocket|trackjs|glitchtip", joined, re.I):
+        out.append(finding("(proyecto)", 0, "O8", "baja", "No se encuentra ninguna herramienta de seguimiento de errores",
+                           "Sentry, Rollbar, Bugsnag u OpenTelemetry en frontend y backend, con source maps privados"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1835,6 +1934,7 @@ def main() -> int:
     findings.extend(frontest_checks(texts))
     findings.extend(llm_checks(texts))
     findings.extend(ts_arch_checks(texts))
+    findings.extend(obs_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

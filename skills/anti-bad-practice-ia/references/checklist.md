@@ -178,6 +178,22 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Errores y observabilidad
+Detalle en [errores-observabilidad.md](errores-observabilidad.md).
+
+- [ ] *Error boundaries* por zonas (o `error.tsx`/`global-error.tsx`) con reintentar; ningún error deja la pantalla en blanco.
+- [ ] Un *middleware* central de errores; `uncaughtException` registra, reporta y termina el proceso.
+- [ ] Al usuario: mensaje claro y ID de la petición; ninguna traza, SQL ni `err.message` interno.
+- [ ] Códigos HTTP correctos (nada de `200` con `{ error }`) y un formato de error único (Problem Details).
+- [ ] *Logger* estructurado con niveles y `request_id`; sin `console.log`, contraseñas, *tokens* ni datos personales.
+- [ ] ID de petición propagado a logs, colas y respuestas (`X-Request-Id`).
+- [ ] Seguimiento de errores en frontend y backend, con *source maps* privados, versión y entorno, y avisos de errores nuevos.
+- [ ] Pocas métricas y alertas sobre lo que nota el usuario, cada una con responsable y *runbook*.
+- [ ] `/livez` y `/readyz` separados; latido de las tareas programadas y cola de mensajes fallidos con alerta.
+- [ ] *Timeouts* y degradación ante fallos de servicios externos; apagado ordenado con `SIGTERM`.
+- [ ] Registro de auditoría de las acciones sensibles y retención de logs definida.
+- [ ] Alertas probadas, página de estado y análisis posterior de cada incidente.
+
 ## Apps con un LLM
 Detalle en [apps-llm.md](apps-llm.md).
 
