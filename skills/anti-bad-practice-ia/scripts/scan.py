@@ -7,6 +7,8 @@ Busca dos tipos de problemas:
     references/accesibilidad.md, B* de references/seo.md, N* de
     references/rendimiento-frontend.md y Q* de references/testing-frontend.md).
   * Apps que usan un LLM: códigos I* de references/apps-llm.md.
+  * TypeScript y arquitectura del frontend: códigos C* de
+    references/typescript-arquitectura.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -37,7 +39,7 @@ CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
 EXTS = FRONT_EXTS | CODE_EXTS
 EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage.rules", "database.rules.json",
                ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json",
-               "robots.txt", "sitemap.xml", "_redirects"}
+               "robots.txt", "sitemap.xml", "_redirects", "tsconfig.json", "jsconfig.json"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
              "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
@@ -1655,6 +1657,143 @@ def llm_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+TS_RULES = [
+    ("C2", "media", "Doble aserción (as unknown as): se salta el compilador",
+     "Estrecha el tipo comprobándolo, o valida el dato con un esquema",
+     re.compile(r"\bas\s+unknown\s+as\b")),
+    ("C3", "media", "Dato externo con aserción de tipo y sin validar",
+     "Valida con un esquema (Zod, Valibot) y usa z.infer",
+     re.compile(r"\.json\(\)\s*\)?\s*as\s+[A-Z]\w*|JSON\.parse\([^;]*\)\s*as\s+[A-Z]\w*")),
+    ("C3", "baja", "Variable de entorno con ! (puede no existir)",
+     "Valida las variables de entorno al arrancar (@t3-oss/env o un esquema)",
+     re.compile(r"\bprocess\.env\.\w+!|\bimport\.meta\.env\.\w+!")),
+    ("C5", "baja", "Tipo que no dice nada (Function, Object, {}, Record<string, any>)",
+     "Firma concreta, unión de literales o unknown",
+     re.compile(r"(?<=[\w)?]):\s*(?:Function|Object)\b(?!\.)|(?<=[\w)?]):\s*\{\}\s*[;,)=]|Record<\s*string\s*,\s*any\s*>")),
+    ("C6", "media", "catch (e: any)",
+     "catch (e: unknown) y comprueba e instanceof Error",
+     re.compile(r"catch\s*\(\s*\w+\s*:\s*any\s*\)")),
+    ("C6", "media", "Se lanza una cadena en vez de un Error",
+     "throw new Error(\"…\") o una subclase con código",
+     re.compile(r"\bthrow\s+[\"'`]")),
+    ("C12", "media", "Componente definido dentro de otro componente (se recrea en cada render)",
+     "Defínelo a nivel de módulo y pásale lo que necesite por props",
+     re.compile(r"^\s{2,}(?:const|let)\s+[A-Z][A-Za-z0-9]*\s*=\s*(?:React\.)?(?:memo\()?\s*\([^)]*\)\s*(?::\s*\w[\w.<>]*\s*)?=>\s*[(<]|^\s{2,}function\s+[A-Z][A-Za-z0-9]*\s*\([^)]*\)\s*\{")),
+    ("C13", "baja", "Import relativo muy profundo",
+     "Alias de rutas (@/…) y estructura por funcionalidad",
+     re.compile(r"""from\s+["'](?:\.\./){4,}|require\(\s*["'](?:\.\./){4,}""")),
+    ("C14", "baja", "z-index enorme",
+     "Escala de z-index en los tokens (--z-dropdown, --z-modal, --z-toast)",
+     re.compile(r"z-index\s*:\s*\d{4,}|\bz-\[\d{4,}\]|zIndex\s*:\s*\d{4,}")),
+    ("C15", "media", "URL de localhost en el código",
+     "URL base desde la configuración (variable de entorno validada)",
+     re.compile(r"""["'`]https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/""")),
+    ("C16", "media", "eslint-disable de un archivo entero",
+     "Desactiva solo la regla concreta en la línea concreta, con el motivo",
+     re.compile(r"/\*\s*eslint-disable\s*\*/|^\s*//\s*eslint-disable\s*$")),
+    ("C16", "media", "Aviso de exhaustive-deps silenciado",
+     "Arregla las dependencias del efecto (o saca la lógica del efecto)",
+     re.compile(r"eslint-disable(?:-next-line|-line)?\s+react-hooks/exhaustive-deps")),
+]
+COMPONENT_BASES = r"(?:Button|Btn|Modal|Dialog|Card|Input|TextField|Dropdown|Select|Spinner|Loader|Toast|Navbar|NavBar|Header|Footer|Sidebar|Badge|Avatar|Tooltip)"
+
+
+def ts_arch_checks(texts: dict[str, str]) -> list[dict]:
+    """TypeScript y arquitectura del frontend (C*)."""
+    out = []
+    code_exts = {".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".vue", ".svelte", ".astro"}
+    is_ts_project = any(os.path.basename(p) == "tsconfig.json" for p in texts) or \
+        any(p.endswith((".ts", ".tsx")) for p in texts)
+    important = 0
+    groups: dict[str, list[str]] = {}
+    for path, text in texts.items():
+        name = os.path.basename(path)
+        ext = os.path.splitext(path)[1].lower()
+        # C1: tsconfig sin strict o con strict desactivado
+        if name == "tsconfig.json":
+            m = re.search(r"\"(?:strict|noImplicitAny|strictNullChecks)\"\s*:\s*false", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "C1", "alta", f"Compilador relajado: {m.group(0)}",
+                                   "\"strict\": true (y noUncheckedIndexedAccess)", m.group(0)))
+            elif not re.search(r"\"strict\"\s*:\s*true", text) and not re.search(r"\"(?:extends|references)\"", text):
+                out.append(finding(path, 0, "C1", "media", "tsconfig.json sin \"strict\": true",
+                                   "\"strict\": true desde el principio"))
+            continue
+        if re.match(r"next\.config\.[cm]?[jt]s$", name):
+            for m in re.finditer(r"ignore(?:BuildErrors|DuringBuilds)\s*:\s*true", text):
+                sev = "alta" if "BuildErrors" in m.group(0) else "media"
+                out.append(finding(path, line_of(text, m.start()), "C1", sev,
+                                   "El build ignora los errores de " + ("tipos" if sev == "alta" else "ESLint"),
+                                   "Que el build falle; arregla los errores", m.group(0)))
+            continue
+        if ext not in code_exts and ext not in CSS_EXTS:
+            continue
+        important += len(re.findall(r"!important\b", text))
+        if ext in CSS_EXTS:
+            for n, line in enumerate(text.splitlines(), 1):
+                m = TS_RULES[8][4].search(line)
+                if m and IGNORE_MARK not in line:
+                    out.append(finding(path, n, "C14", "baja", TS_RULES[8][2], TS_RULES[8][3], m.group(0)))
+            continue
+        is_test = bool(TEST_FILE.search(path.replace("\\", "/")))
+        lines = text.splitlines()
+        bangs = 0
+        for n, line in enumerate(lines, 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in TS_RULES:
+                ts_only = rid in ("C2", "C3", "C5") or (rid == "C6" and "catch" in msg)
+                if ts_only and ext not in {".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro"}:
+                    continue
+                if rid == "C12" and ext not in {".tsx", ".jsx"}:
+                    continue
+                if is_test and (rid == "C15" or (rid == "C3" and "entorno" in msg)):
+                    continue
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+            if ext in {".ts", ".tsx", ".mts", ".cts"}:
+                bangs += len(re.findall(r"(?<=[\w\])])!(?=\.|\)|;|,|\]|\s*$)", line))
+        if bangs > 5 and not is_test:
+            out.append(finding(path, 0, "C2", "baja", f"{bangs} aserciones no nulas (!) en el archivo",
+                               "Comprueba el valor (if, ?., ??) en vez de afirmar que existe"))
+        # C8: componentes gigantes
+        if ext in {".tsx", ".jsx", ".vue", ".svelte"} and not is_test:
+            if len(lines) > 400:
+                out.append(finding(path, 0, "C8", "media", f"Componente de {len(lines)} líneas",
+                                   "Divide por responsabilidad: lógica en funciones, datos en hooks, UI en componentes pequeños"))
+            states = len(re.findall(r"\buseState\s*[<(]", text))
+            if states > 8:
+                out.append(finding(path, 0, "C8", "baja", f"{states} useState en un solo componente",
+                                   "Agrupa el estado (useReducer, uniones discriminadas) o divide el componente"))
+            base = re.sub(r"\.(?:tsx|jsx|vue|svelte)$", "", name)
+            m = re.fullmatch(r"(?:Custom|Primary|Secondary|Base|My|App|New|Styled|Simple|Fancy|Reusable|Generic|Common|Main)?"
+                             + COMPONENT_BASES + r"(?:2|V2|New|Component|Copy|Old)?", base)
+            if m:
+                core = re.search(COMPONENT_BASES, base).group(0).lower().replace("btn", "button").replace("navbar", "navbar")
+                groups.setdefault(core, []).append(base)
+        if ext in {".ts", ".tsx", ".js", ".jsx"} and re.search(r"(?:^|[/\\])(?:utils|helpers|common|misc)\.[jt]sx?$", path) \
+                and len(lines) > 500:
+            out.append(finding(path, 0, "C13", "baja", f"{name} de {len(lines)} líneas",
+                               "Reparte por funcionalidad (features/…) o por tema (lib/fechas, lib/dinero)"))
+    for core, names in groups.items():
+        uniq = sorted(set(names))
+        if len(uniq) > 1:
+            out.append(finding("(proyecto)", 0, "C9", "baja", f"Componentes que parecen duplicados: {', '.join(uniq)}",
+                               "Un solo componente con variantes (cva / tailwind-variants)"))
+    if important > 10:
+        out.append(finding("(proyecto)", 0, "C14", "baja", f"!important aparece {important} veces",
+                           "Capas de cascada (@layer) y una sola estrategia de estilos"))
+    # C16: proyecto TypeScript sin linter
+    names = {os.path.basename(p).lower() for p in texts}
+    pkg = "\n".join(t for p, t in texts.items() if os.path.basename(p) == "package.json")
+    if is_ts_project and pkg and not re.search(r"\"(?:eslint|@biomejs/biome|oxlint)\"", pkg) \
+            and not any(n.startswith((".eslintrc", "eslint.config", "biome.json")) for n in names):
+        out.append(finding("(proyecto)", 0, "C16", "baja", "Proyecto TypeScript sin ESLint, Biome ni Oxlint",
+                           "typescript-eslint (strict-type-checked) + react-hooks + jsx-a11y, y en CI"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1695,6 +1834,7 @@ def main() -> int:
     findings.extend(frontperf_checks(front_texts))
     findings.extend(frontest_checks(texts))
     findings.extend(llm_checks(texts))
+    findings.extend(ts_arch_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

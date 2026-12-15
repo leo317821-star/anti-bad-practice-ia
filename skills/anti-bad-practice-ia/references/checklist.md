@@ -161,6 +161,23 @@ Detalle en [testing-frontend.md](testing-frontend.md).
 - [ ] Sin `.only`: `forbidOnly` en CI y `no-focused-tests` en ESLint; todos los tests corren en cada PR.
 - [ ] Cada test generado por IA se revisó: ¿fallaría si se rompe la funcionalidad?
 
+## TypeScript y arquitectura del frontend
+Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
+
+- [ ] `"strict": true` en `tsconfig`; el *build* y la CI fallan con errores de tipos y de linter (sin `ignoreBuildErrors`).
+- [ ] Sin `any`, `as unknown as`, `!` ni `@ts-ignore` para que compile; los tipos se estrechan comprobando.
+- [ ] Datos de la API, `localStorage`, la URL y las variables de entorno validados con un esquema.
+- [ ] Tipos de la API generados o compartidos, no copiados a mano.
+- [ ] Estados con uniones de literales o discriminadas, no `string` ni varios booleanos.
+- [ ] `catch (e: unknown)` y solo se lanzan `Error`.
+- [ ] Componentes pequeños, con la lógica en funciones y *hooks*; ninguno definido dentro de otro.
+- [ ] Sin componentes duplicados con otro nombre: una biblioteca con variantes.
+- [ ] Datos del servidor en una capa con caché; filtros, búsqueda y paginación en la URL.
+- [ ] Estructura por funcionalidad, alias `@/`, una capa de API y sin dependencias circulares.
+- [ ] Una estrategia de estilos, escala de `z-index` en los tokens y sin `!important` para ganar.
+- [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
+- [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
+
 ## Apps con un LLM
 Detalle en [apps-llm.md](apps-llm.md).
 

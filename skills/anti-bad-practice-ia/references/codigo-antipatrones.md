@@ -46,7 +46,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | M4 | **Comentarios que repiten el código** o que narran lo que hizo la IA | `// increment i by 1`, `# Added error handling as requested` |
 | M5 | **Ignorar las convenciones del proyecto** | Otro estilo, otra librería u otra estructura distintos de los del repo |
 | M6 | **Placeholders en producción** | `// TODO: implement`, `pass`, `return []` como relleno, datos de ejemplo |
-| M7 | **Tipos desactivados** | `any`, `@ts-ignore`, `# type: ignore`, `as unknown as` |
+| M7 | **Tipos desactivados** | `any`, `@ts-ignore`, `# type: ignore`, `as unknown as` (más en [typescript-arquitectura.md](typescript-arquitectura.md), C1–C7) |
 | M8 | **Cambios enormes y mezclados** | Un diff que toca 30 archivos para un arreglo pequeño |
 
 ## ⚠️ Manejo de errores (R)
