@@ -1,6 +1,6 @@
 ---
 name: anti-bad-practice-ia
-description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1, problemas de rendimiento del backend (event loop bloqueado, conexiones por petición, todo en memoria, consultas sin índice), además de errores de lógica (peticiones repetidas o en cascada al servidor, condiciones de carrera, estado derivado, casos límite, dinero en float, zonas horarias); y la seguridad del frontend (XSS, secretos en el bundle, Supabase sin RLS, tokens en localStorage, scripts de CDN sin SRI, CSP); y la accesibilidad (div con role en vez de elementos nativos, ARIA rota, botones de icono sin nombre, encabezados desordenados, sin lang ni title, modales sin gestión del foco, formularios con placeholder como etiqueta); y el SEO (SPA con el HTML vacío, noindex o Disallow olvidados, rutas con #, sin sitemap, títulos y canonical repetidos, Open Graph roto, JSON-LD inventado, contenido generado a escala); y (3) al publicar o revisar una web o app que recoge datos, usa cookies, analítica, fuentes o vídeos de terceros, formularios, reseñas, imágenes o un chatbot, para cumplir la parte legal (RGPD y cookies, política de privacidad, aviso legal, accesibilidad EAA/ADA, reseñas falsas, licencias, Reglamento de IA). También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
+description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1, problemas de rendimiento del backend (event loop bloqueado, conexiones por petición, todo en memoria, consultas sin índice), además de errores de lógica (peticiones repetidas o en cascada al servidor, condiciones de carrera, estado derivado, casos límite, dinero en float, zonas horarias); y la seguridad del frontend (XSS, secretos en el bundle, Supabase sin RLS, tokens en localStorage, scripts de CDN sin SRI, CSP); y la accesibilidad (div con role en vez de elementos nativos, ARIA rota, botones de icono sin nombre, encabezados desordenados, sin lang ni title, modales sin gestión del foco, formularios con placeholder como etiqueta); y el SEO (SPA con el HTML vacío, noindex o Disallow olvidados, rutas con #, sin sitemap, títulos y canonical repetidos, Open Graph roto, JSON-LD inventado, contenido generado a escala); y el rendimiento del frontend (librerías pesadas, imports de barril, "use client" en todo, scripts de terceros, renders innecesarios, listas sin virtualizar, fugas de memoria, fuentes y medios desproporcionados); y (3) al publicar o revisar una web o app que recoge datos, usa cookies, analítica, fuentes o vídeos de terceros, formularios, reseñas, imágenes o un chatbot, para cumplir la parte legal (RGPD y cookies, política de privacidad, aviso legal, accesibilidad EAA/ADA, reseñas falsas, licencias, Reglamento de IA). También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
 license: MIT
 compatibility: claude-code, opencode
 ---
@@ -19,6 +19,7 @@ Cuando el prompt es vago, los modelos usan **lo promedio**. En diseño eso es de
 | [references/codigo-buenas-practicas.md](references/codigo-buenas-practicas.md) | Vayas a escribir o corregir ese código |
 | [references/seguridad-frontend.md](references/seguridad-frontend.md) | El frontend maneje sesiones, datos de usuario, HTML externo, claves de API, Supabase/Firebase o scripts de terceros |
 | [references/accesibilidad.md](references/accesibilidad.md) | Vayas a construir o revisar cualquier UI: semántica, ARIA, teclado, foco, formularios, multimedia y cómo probarlo |
+| [references/rendimiento-frontend.md](references/rendimiento-frontend.md) | La página tarde en cargar o en responder, o vayas a añadir dependencias, scripts de terceros, listas largas, animaciones o fuentes |
 | [references/seo.md](references/seo.md) | La web sea pública y deba aparecer en buscadores: renderizado, indexación, metadatos, URLs, datos estructurados, contenido e idiomas |
 | [references/legal.md](references/legal.md) | La web recoja datos, use cookies, analítica o recursos de terceros, venda, muestre reseñas o imágenes, o tenga un chatbot; y siempre antes de publicar |
 | [references/tendencias.md](references/tendencias.md) | Pregunten por tendencias, generative UI, MCP o herramientas |
@@ -46,6 +47,18 @@ Detalle en [seguridad-frontend.md](references/seguridad-frontend.md).
 - Probarlo **con teclado y con un lector de pantalla**: un 100 en Lighthouse no basta.
 
 Detalle en [accesibilidad.md](references/accesibilidad.md).
+
+## Rendimiento del frontend (siempre)
+
+**El móvil medio no es tu portátil.** Por defecto:
+- Antes de añadir una dependencia, mira cuánto pesa y si el navegador ya lo hace (`Intl`, `fetch`, CSS). Nada de moment, lodash entero ni `import *` de iconos.
+- Componentes de servidor por defecto y `"use client"` solo en lo interactivo; lo pesado, con `import()` cuando se vaya a usar.
+- Scripts de terceros con `defer` o tras la interacción, y con un motivo cada uno.
+- El estado cerca de donde se usa; listas largas virtualizadas con `key` estable; cada efecto limpia lo que crea.
+- Anima solo `transform` y `opacity`; pocas fuentes en WOFF2; vídeo en vez de GIF.
+- Mide con datos reales y un presupuesto en CI antes de optimizar.
+
+Detalle en [rendimiento-frontend.md](references/rendimiento-frontend.md).
 
 ## SEO (si la web es pública)
 

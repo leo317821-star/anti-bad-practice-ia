@@ -4,7 +4,8 @@
 Busca dos tipos de problemas:
   * Frontend: señales de UI "AI slop" y fallos funcionales o de accesibilidad
     (códigos V*, E*, F* de references/antipatrones.md, W* de
-    references/accesibilidad.md y B* de references/seo.md).
+    references/accesibilidad.md, B* de references/seo.md y N* de
+    references/rendimiento-frontend.md).
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -224,6 +225,47 @@ LINE_RULES = [
     Rule("B15", "media", "Código de hreflang inválido",
          "Códigos ISO con guion: es, es-MX, en-GB (no es_ES ni en-UK); añade x-default",
          r(r"""\bhref[lL]ang\s*=\s*["'](?:[a-z]{2}_[A-Za-z]{2}|en-UK)["']""")),
+    # --- Rendimiento del frontend (references/rendimiento-frontend.md) ---
+    Rule("N1", "media", "moment.js (sin mantenimiento, ~300 KB)",
+         "Intl.DateTimeFormat, o date-fns / dayjs",
+         r(r"""(?:from\s+|require\(\s*)["']moment(?:-timezone)?["']""")),
+    Rule("N1", "media", "lodash entero importado",
+         "Importa la función (lodash-es/debounce) o usa lo que trae JavaScript",
+         r(r"""import\s+(?:_|\*\s+as\s+_|lodash)\s+from\s+["']lodash(?:-es)?["']|import\s*\{[^}]*\}\s*from\s*["']lodash["']|require\(\s*["']lodash["']\s*\)""")),
+    Rule("N1", "baja", "jQuery en un proyecto moderno",
+         "querySelector, classList, fetch y addEventListener ya lo cubren",
+         r(r"""(?:from\s+|require\(\s*)["']jquery["']|<script\b[^>]*src\s*=\s*["'][^"']*jquery[\w.-]*\.js""")),
+    Rule("N2", "media", "import * de una librería de iconos o utilidades (arrastra el paquete entero)",
+         "Importa cada icono o función por su nombre",
+         r(r"""import\s+\*\s+as\s+\w+\s+from\s+["'](?:lucide-react|lucide-vue-next|react-icons(?:/\w+)?|@mui/icons-material|@heroicons/react/[\w/]+|react-feather|@tabler/icons-react|@phosphor-icons/react|date-fns|lodash-es|ramda|rxjs)["']""")),
+    Rule("N6", "media", "@import remoto en el CSS (petición en cascada que bloquea)",
+         "<link> en el HTML o el recurso empaquetado y alojado por ti",
+         r(r"""@import\s+(?:url\(\s*)?["']?https?://""")),
+    Rule("N6", "alta", "Versión de desarrollo de React/Vue en la página",
+         "Compilación de producción (react.production.min.js, vue.global.prod.js)",
+         r(r"""<script\b[^>]*src\s*=\s*["'][^"']*(?:react(?:-dom)?\.development\.js|vue(?:\.global)?\.js["'])""")),
+    Rule("N8", "media", "key aleatoria (recrea el elemento en cada render)",
+         "key estable y única: el id del dato",
+         r(r"""\bkey\s*=\s*\{\s*(?:Math\.random\(\)|crypto\.randomUUID\(\)|Date\.now\(\)|uuid\w*\(\)|nanoid\(\))""")),
+    Rule("N8", "baja", "key con el índice del array",
+         "key={item.id}: con el índice se mezclan los estados al reordenar o borrar",
+         r(r"""(?:\bkey\s*=\s*\{\s*`?\$?\{?|:key\s*=\s*["'])\s*(?:i|idx|index|ix)\s*\}?`?\s*[}"']""")),
+    Rule("N10", "baja", "Transición sobre una propiedad de layout (repinta en cada fotograma)",
+         "Anima solo transform y opacity",
+         r(r"""transition(?:-property)?\s*:\s*(?:[^;{}]*,\s*)?(?:width|height|top|left|right|bottom|margin[\w-]*|padding[\w-]*|max-height)\b""")),
+    Rule("N10", "baja", "Listener de scroll/touch/wheel sin { passive: true }",
+         "{ passive: true }, o IntersectionObserver para saber qué está en pantalla",
+         r(r"""addEventListener\(\s*["'](?:scroll|touchstart|touchmove|wheel)["']"""),
+         context=r(r"^(?!.*passive)")),
+    Rule("N12", "baja", "GIF animado (pesa unas 10 veces más que un vídeo)",
+         "<video autoplay muted loop playsinline> en MP4/WebM",
+         r(r"""(?:src|srcset|url\()\s*=?\s*["']?[^"' )]*\.gif\b""")),
+    Rule("N12", "baja", "Imagen grande en base64 dentro del código",
+         "Archivo aparte (se cachea y no bloquea el CSS/JS); base64 solo para iconos diminutos",
+         r(r"""data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]{4000,}""")),
+    Rule("N13", "baja", "Font Awesome completo (cientos de iconos para usar unos pocos)",
+         "Iconos como SVG sueltos o importados uno a uno",
+         r(r"""font-?awesome[^"']*/(?:css/)?all(?:\.min)?\.css|@fortawesome/fontawesome-free/css/all""")),
 ]
 
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐✨]")
@@ -1336,6 +1378,59 @@ def seo_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+def frontperf_checks(texts: dict[str, str]) -> list[dict]:
+    """Rendimiento del frontend a nivel de archivo o proyecto (N4, N5, N6, N11, N13)."""
+    out = []
+    third = set()
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        # N4: "use client" en una página o layout del App Router
+        if ext in {".tsx", ".jsx", ".js", ".ts"} and re.search(r"/app/(?:.*/)?(?:page|layout)\.[jt]sx?$", norm) \
+                and re.match(r"""\s*(?://[^\n]*\n\s*|/\*.*?\*/\s*)*["']use client["']""", text, re.S):
+            if not ignored(text, 1):
+                out.append(finding(path, 1, "N4", "media", "\"use client\" en una página o layout entero",
+                                   "Componente de servidor; \"use client\" solo en las hojas interactivas"))
+        if ext in {".html", ".htm", ".php", ".astro"}:
+            head = re.search(r"<head\b.*?</head>", text, re.I | re.S)
+            if head:
+                for m in re.finditer(r"<script\b[^>]*\bsrc\s*=[^>]*>", head.group(0), re.I):
+                    tag = m.group(0)
+                    if not re.search(r"\b(?:defer|async)\b|type\s*=\s*[\"']?module", tag, re.I):
+                        pos = head.start() + m.start()
+                        n = line_of(text, pos)
+                        if not ignored(text, n):
+                            out.append(finding(path, n, "N6", "media", "Script síncrono en el <head> (bloquea el renderizado)",
+                                               "defer, async o type=\"module\"", tag[:90]))
+            for m in re.finditer(r"""<script\b[^>]*\bsrc\s*=\s*["'](?:https?:)?//([^/"']+)""", text, re.I):
+                third.add(m.group(1).lower())
+            # N13: Google Fonts con demasiados pesos o estilos
+            for m in re.finditer(r"""fonts\.googleapis\.com/css2?\?[^"'>]+""", text, re.I):
+                url = m.group(0)
+                weights = sum(len(re.findall(r"\d{3}", w)) for w in re.findall(r"wght@([\d;,.]+)", url))
+                fams = url.count("family=")
+                if weights > 6 or fams > 2:
+                    out.append(finding(path, line_of(text, m.start()), "N13", "baja",
+                                       f"Google Fonts con {fams} familia(s) y {weights} pesos",
+                                       "Una fuente variable o 2–3 pesos, con subset y alojada por ti (L3)", url[:90]))
+        # N11: listeners o intervalos creados en efectos y nunca eliminados
+        if ext in {".jsx", ".tsx", ".js", ".ts", ".vue", ".svelte"} and \
+                re.search(r"\buseEffect\b|\bonMounted\b|\bonMount\b|\bmounted\s*\(", text):
+            for create, clean, what in (("addEventListener", "removeEventListener", "addEventListener sin removeEventListener"),
+                                        ("setInterval", "clearInterval", "setInterval sin clearInterval")):
+                m = re.search(r"\b" + create + r"\s*\(", text)
+                if m and clean not in text and "AbortController" not in text and "signal" not in text:
+                    n = line_of(text, m.start())
+                    if not ignored(text, n):
+                        out.append(finding(path, n, "N11", "media", f"Posible fuga de memoria: {what}",
+                                           "Límpialo en el return del efecto (o en onUnmounted / onDestroy)"))
+    if len(third) > 5:
+        out.append(finding("(proyecto)", 0, "N5", "baja",
+                           f"Scripts de {len(third)} dominios de terceros: {', '.join(sorted(third)[:8])}",
+                           "Inventario y presupuesto; carga diferida o tras la interacción; una sola analítica"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1373,6 +1468,7 @@ def main() -> int:
     findings.extend(frontsec_checks(texts))
     findings.extend(a11y_checks(front_texts))
     findings.extend(seo_checks(texts))
+    findings.extend(frontperf_checks(front_texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

@@ -127,6 +127,23 @@ Detalle en [accesibilidad.md](accesibilidad.md). Objetivo: WCAG 2.2 AA.
 - [ ] Tablas de datos con `<caption>` y `<th scope>`.
 - [ ] Probado solo con teclado, con un lector de pantalla (NVDA/Narrador, VoiceOver o TalkBack), al 200 % de zoom y a 320 px; axe en los tests.
 
+## Rendimiento del frontend
+Detalle en [rendimiento-frontend.md](rendimiento-frontend.md).
+
+- [ ] Ninguna dependencia pesada para algo que hace el navegador (moment, lodash entero, axios, jQuery); se comprobó el peso de cada dependencia nueva.
+- [ ] Imports directos, sin `import *` de iconos ni barriles que reexportan todo.
+- [ ] Código dividido por ruta y lo pesado (editor, gráficos, mapas, modales) cargado con `import()` al usarse.
+- [ ] Componentes de servidor por defecto; `"use client"` solo en las hojas interactivas.
+- [ ] Scripts de terceros inventariados, con `defer` o tras la interacción; ninguno síncrono en el `<head>`; build de producción.
+- [ ] Estado local donde se usa, contextos separados; `memo` solo donde el Profiler lo pide.
+- [ ] Listas largas paginadas o virtualizadas, con `key` estable (nunca índice ni aleatoria).
+- [ ] Nada pesado en el hilo principal: memorizado, en un Worker o en el servidor; INP ≤ 200 ms.
+- [ ] Animaciones solo con `transform`/`opacity`; `IntersectionObserver` y listeners `passive`.
+- [ ] Cada efecto limpia listeners, intervalos, suscripciones y *observers*.
+- [ ] Vídeo en vez de GIF, imágenes al tamaño mostrado, sin *base64* grandes; fuentes pocas, con *subset* y en WOFF2.
+- [ ] Recursos con *hash* y caché larga, Brotli y CDN; `preload` solo de lo crítico.
+- [ ] Medido con datos reales y CPU/red de móvil medio; presupuesto de tamaño en CI.
+
 ## SEO (si la web es pública)
 Detalle en [seo.md](seo.md).
 
