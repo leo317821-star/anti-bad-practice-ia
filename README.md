@@ -1,21 +1,29 @@
 # anti-bad-practice-ia
 
-Skill para **Claude Code** y **OpenCode** que ayuda a diseñar y revisar webs y apps para que no parezcan hechas por IA («AI slop»).
+Skill para **Claude Code** y **OpenCode** que evita y corrige las malas prácticas típicas del código y el diseño generados por IA.
 
-Incluye:
+### Diseño (frontend)
 - **Tendencias** de IA en el frontend (2026): vibe coding, generative UI, MCP, design-to-code, skills anti-slop.
 - **Antipatrones** visuales, de estructura y funcionales (degradado morado, Inter en todo, hero + 3 tarjetas, `href="#"`, foco invisible…).
 - **Buenas prácticas** que reemplazan cada antipatrón: tokens, tipografía, layout según el contenido, estados, accesibilidad WCAG 2.2 y Vercel Web Interface Guidelines.
-- **Checklist** de revisión final.
-- **Escáner** (`scan.py`, Python sin dependencias) que detecta los antipatrones en HTML, CSS, JSX/TSX, Vue, Svelte y Astro.
+
+### Código (backend, APIs, scripts, tests, datos)
+- **Antipatrones** respaldados por estudios: seguridad (Veracode: el 45 % de las tareas con vulnerabilidades del OWASP Top 10), paquetes inventados (*slopsquatting*), duplicación (GitClear: +81 %), *code smells*, excepciones tragadas, tests trucados o saltados (EvilGenie), consultas N+1 y bucles de agente sin revisión humana.
+- **Buenas prácticas** para corregir cada uno, basadas en OWASP y en prácticas de ingeniería habituales, más la configuración recomendada de repo y CI.
+
+### Para ambos
+- **Checklist** de revisión final (UI y código).
+- **Escáner** (`scan.py`, Python sin dependencias) para HTML/CSS/JS/TS/Vue/Svelte/Astro y Python, Go, Java, Kotlin, PHP, Ruby, C#, Rust, SQL, shell y archivos de configuración. Detecta secretos, inyección SQL, `eval`/shell, deserialización insegura, TLS desactivado, hashes débiles, CORS abierto, datos sensibles en logs, excepciones tragadas, peticiones sin timeout, tests saltados, versiones sin fijar o sin lockfile, y los antipatrones de UI.
 
 ```
 skills/anti-bad-practice-ia/
-├── SKILL.md                     # flujo de trabajo + reglas rápidas
+├── SKILL.md                         # flujo de trabajo (código y UI) + reglas rápidas
 ├── references/
 │   ├── tendencias.md
-│   ├── antipatrones.md
-│   ├── buenas-practicas.md
+│   ├── antipatrones.md              # UI
+│   ├── buenas-practicas.md          # UI
+│   ├── codigo-antipatrones.md       # backend, tests, datos, dependencias, proceso
+│   ├── codigo-buenas-practicas.md
 │   ├── checklist.md
 │   └── fuentes.md
 └── scripts/scan.py
@@ -61,7 +69,9 @@ Solo un proyecto: `.opencode/skills/anti-bad-practice-ia/`.
 
 ## Uso
 
-La skill se activa sola al diseñar, rediseñar o revisar UI. También puedes pedirla: *«usa anti-bad-practice-ia para revisar esta landing»*.
+La skill se activa sola al diseñar o revisar UI y al escribir o revisar código generado con IA. También puedes pedirla: *«usa anti-bad-practice-ia para revisar esta API»*.
+
+Para ignorar una línea concreta en el escáner, añade el comentario `anti-slop: ignore`.
 
 Escáner (requiere Python 3.8+):
 

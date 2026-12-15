@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Escáner de antipatrones de diseño "AI slop" (skill anti-bad-practice-ia).
+"""Escáner de malas prácticas de código generado por IA (skill anti-bad-practice-ia).
 
-Busca en archivos de frontend señales típicas de UI generada por IA y
-problemas funcionales. Es heurístico: un hallazgo es una pista para revisar,
-no un error seguro. Solo usa la librería estándar.
+Busca dos tipos de problemas:
+  * Frontend: señales de UI "AI slop" y fallos funcionales o de accesibilidad
+    (códigos V*, E*, F* de references/antipatrones.md).
+  * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
+    (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
+
+Es heurístico: un hallazgo es una pista para revisar, no un error seguro.
+Solo usa la librería estándar. Para ignorar una línea concreta, añade el
+comentario `anti-slop: ignore` en esa línea.
 
 Uso:
     python scan.py <ruta> [<ruta> ...] [--json] [--min alta|media|baja]
@@ -17,16 +23,27 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
-EXTS = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx",
-        ".ts", ".tsx", ".vue", ".svelte", ".astro", ".mdx"}
+FRONT_EXTS = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx",
+              ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx"}
+CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
+             ".swift", ".scala", ".sql", ".sh", ".bash", ".ps1",
+             ".yml", ".yaml", ".toml", ".ini", ".env"}
+EXTS = FRONT_EXTS | CODE_EXTS
+EXTRA_FILES = {"package.json", "Dockerfile", ".env"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
-             "vendor", ".cache"}
+             "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
+             "target", ".mypy_cache", ".pytest_cache", ".tox", "bin", "obj"}
 SEV_ORDER = {"baja": 0, "media": 1, "alta": 2}
+IGNORE_MARK = "anti-slop: ignore"
 
 PURPLE_HEX = r"#(?:7c3aed|8b5cf6|a855f7|9333ea|6366f1|4f46e5|6d28d9|a78bfa|c084fc|818cf8)\b"
+# Valores de ejemplo que no son secretos reales
+PLACEHOLDER = re.compile(r"your|example|changeme|change_me|xxx|placeholder|dummy|"
+                         r"<[^>]*>|\$\{|\{\{|process\.env|os\.environ|getenv|"
+                         r"\*\*\*|test|fake|sample|redacted", re.IGNORECASE)
 
 
 @dataclass
@@ -36,6 +53,8 @@ class Rule:
     msg: str
     fix: str
     pattern: re.Pattern
+    exclude: re.Pattern | None = None  # si el texto encontrado lo cumple, no es hallazgo
+    context: re.Pattern | None = None  # la línea además debe cumplir esto
 
 
 def r(p: str, flags: int = re.IGNORECASE) -> re.Pattern:
@@ -87,6 +106,94 @@ EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐✨]")
 EMOJI_CTX = re.compile(r"<(?:button|h[1-6]|li|span|div|a)\b[^>]*>[^<]*" + EMOJI.pattern
                        + r"|icon\s*[:=]\s*[\"'`]?" + EMOJI.pattern)
 
+SQL = r"(?:SELECT|INSERT|UPDATE|DELETE)\b"
+
+# Reglas de código general (backend, scripts, config). Ver codigo-antipatrones.md
+CODE_RULES = [
+    # --- Seguridad ---
+    Rule("S1", "alta", "Posible secreto escrito en el código",
+         "Variables de entorno / gestor de secretos; si se subió, rótalo",
+         r(r"""\b\w*(?:api[_-]?key|secret|passw(?:or)?d|pwd|token|auth[_-]?key|private[_-]?key|client[_-]?secret)\w*["']?\s*[:=]\s*["'][^"'\s]{8,}["']"""),
+         exclude=PLACEHOLDER),
+    Rule("S1", "alta", "Clave o token con formato real (AWS, OpenAI, GitHub, Slack, Stripe, Google)",
+         "Sácalo del código, rótalo y añade un detector de secretos (gitleaks)",
+         re.compile(r"\bAKIA[0-9A-Z]{16}\b|\bsk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}"
+                    r"|\bxox[bpas]-[A-Za-z0-9\-]{10,}|\b[sr]k_live_[A-Za-z0-9]{16,}|\bAIza[0-9A-Za-z_\-]{35}")),
+    Rule("S1", "alta", "Clave privada en el repositorio",
+         "Nunca subas claves privadas; usa un gestor de secretos",
+         re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+    Rule("S2", "alta", "SQL construido con texto (riesgo de inyección)",
+         "Consultas parametrizadas u ORM",
+         r(r"""\.(?:execute|executemany|query|raw|exec|prepare)\s*\(\s*f["'][^"']*""" + SQL +
+           r"""|"\s*""" + SQL + r"""[^"]*"\s*(?:\+|%\s*[\(\w]|\.format\()"""
+           r"""|'\s*""" + SQL + r"""[^']*'\s*(?:\+|%\s*[\(\w]|\.format\()"""
+           r"""|`\s*""" + SQL + r"""[^`]*\$\{""")),
+    Rule("S3", "alta", "Ejecución dinámica de código (eval/exec/new Function)",
+         "Elimina eval; usa una lista blanca de operaciones",
+         re.compile(r"(?<![\w.])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(")),
+    Rule("S3", "alta", "Comando de sistema a través de shell",
+         "Pasa argumentos como lista, sin shell (subprocess.run([...]), execFile)",
+         re.compile(r"shell\s*=\s*True|\bos\.system\s*\(|\bos\.popen\s*\("
+                    r"|child_process['\"]?\)?\.exec(?:Sync)?\s*\(|\bexecSync\s*\(\s*`")),
+    Rule("S4", "alta", "Deserialización insegura",
+         "JSON o yaml.safe_load; nunca pickle con datos externos",
+         re.compile(r"\bpickle\.loads?\s*\(|\byaml\.load\s*\((?![^)]*SafeLoader)|\bunserialize\s*\(")),
+    Rule("S5", "alta", "Verificación TLS desactivada",
+         "Verifica siempre TLS; configura tu CA en vez de desactivarlo",
+         re.compile(r"verify\s*=\s*False\b|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true"
+                    r"|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['\"]?0|CURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)")),
+    Rule("S6", "media", "Hash débil (MD5/SHA-1)",
+         "Contraseñas: argon2id/bcrypt/scrypt; integridad: SHA-256+",
+         re.compile(r"hashlib\.(?:md5|sha1)\s*\(|createHash\(\s*['\"](?:md5|sha1)['\"]|\bMessageDigest\.getInstance\(\s*\"(?:MD5|SHA-?1)\"",
+                    re.IGNORECASE)),
+    Rule("S6", "media", "Aleatoriedad no criptográfica para algo sensible",
+         "secrets.token_urlsafe / crypto.randomBytes / crypto.randomUUID",
+         re.compile(r"Math\.random\s*\(\)|\brandom\.(?:random|randint|choice)\s*\("),
+         context=r(r"token|secret|password|passwd|otp|nonce|salt|session|api[_-]?key|reset")),
+    Rule("S9", "media", "DEBUG activado",
+         "Desactívalo en producción (configúralo por entorno)",
+         re.compile(r"\bDEBUG\s*[:=]\s*True\b|app\.run\([^)]*debug\s*=\s*True")),
+    Rule("S9", "media", "CORS abierto a cualquier origen",
+         "Lista concreta de orígenes permitidos",
+         r(r"""Access-Control-Allow-Origin["']?\s*[:,]\s*["']\*|\borigins?\s*[:=]\s*\[?\s*["']\*["']""")),
+    Rule("S10", "media", "Posible dato sensible en logs",
+         "Redacta tokens/contraseñas/datos personales antes de registrar",
+         r(r"(?:console\.(?:log|info|debug|error)|print|logger?\.\w+|logging\.\w+|log\.\w+)\s*\(.*\b(?:password|passwd|token|secret|api[_-]?key|authorization|credit.?card|ssn)\b")),
+    # --- Errores ---
+    Rule("R1", "alta", "Excepción tragada",
+         "Gestiónala o déjala subir; como mínimo, regístrala",
+         re.compile(r"except\b[^:\n]*:\s*pass\b|catch\s*(?:\([^)]*\))?\s*\{\s*\}|\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")),
+    Rule("R2", "media", "except sin tipo (captura todo, hasta Ctrl-C)",
+         "Captura tipos concretos; la captura genérica, solo en el borde",
+         re.compile(r"^\s*except\s*:")),
+    Rule("R4", "media", "Petición HTTP sin timeout",
+         "Pon timeout a toda llamada externa",
+         re.compile(r"\brequests\.(?:get|post|put|patch|delete|head|request)\((?![^)]*timeout)[^)]*\)")),
+    # --- Tests ---
+    Rule("T4", "media", "Test saltado o marcado como fallo esperado",
+         "Solo con incidencia enlazada y motivo; no para dejar CI en verde",
+         re.compile(r"@pytest\.mark\.(?:skip|xfail)\b|\b(?:it|test|describe)\.skip\s*\(|\bx(?:it|describe|test)\s*\("
+                    r"|\bt\.Skip(?:Now|f)?\s*\(|@Disabled\b|@Ignore\b|@unittest\.skip|\bpytest\.skip\s*\(")),  # anti-slop: ignore
+    # --- Mantenibilidad ---
+    Rule("M4", "baja", "Comentario que narra la conversación con la IA",
+         "Los comentarios explican el porqué, no lo que pediste",
+         r(r"(?:#|//|/\*)\s*(?:as requested|as you (?:asked|requested)|here(?:'s| is) the (?:updated|new|modified)|"
+           r"updated (?:code|version) (?:below|here)|i(?:'ve| have) (?:added|updated|fixed)|como (?:pediste|solicitaste))")),
+    Rule("M6", "baja", "Placeholder o TODO pendiente",
+         "Implementa, falla de forma explícita o no lo incluyas",
+         r(r"(?:#|//|/\*)\s*(?:TODO|FIXME|XXX)\b|\bpass\s*#\s*TODO|throw new Error\(\s*['\"]not implemented")),
+    Rule("M7", "baja", "Tipado desactivado",
+         "Tipa correctamente; justifica cada excepción en un comentario",
+         re.compile(r"@ts-ignore|@ts-nocheck|\bas\s+any\b|:\s*any\b(?!\w)|#\s*type:\s*ignore(?!\[)")),  # anti-slop: ignore
+    # --- Datos ---
+    Rule("P2", "baja", "SELECT * (revisa columnas y paginación)",
+         "Selecciona solo las columnas necesarias y pagina los listados",
+         r(r"\bSELECT\s+\*\s+FROM\b")),
+]
+
+# Dependencias con versión abierta en package.json
+DEP_OPEN = re.compile(r'"[@\w./-]+"\s*:\s*"(?:\*|latest|x|>=?\s*\d[^"]*)"')
+
 
 def iter_files(paths: list[str]):
     for p in paths:
@@ -96,8 +203,17 @@ def iter_files(paths: list[str]):
         for root, dirs, files in os.walk(p):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
-                if os.path.splitext(f)[1].lower() in EXTS:
+                if os.path.splitext(f)[1].lower() in EXTS or f in EXTRA_FILES:
                     yield os.path.join(root, f)
+
+
+def is_front(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in FRONT_EXTS
+
+
+def finding(path, n, rule_id, sev, msg, fix, match=""):
+    return {"file": path, "line": n, "id": rule_id, "sev": sev,
+            "msg": msg, "fix": fix, "match": match[:80]}
 
 
 def scan_file(path: str) -> tuple[list[dict], str]:
@@ -107,22 +223,42 @@ def scan_file(path: str) -> tuple[list[dict], str]:
     except OSError:
         return [], ""
     out = []
-    for n, line in enumerate(text.splitlines(), 1):
-        for rule in LINE_RULES:
+    lines = text.splitlines()
+    front = is_front(path)
+    name = os.path.basename(path)
+    for n, line in enumerate(lines, 1):
+        if IGNORE_MARK in line:
+            continue
+        rules = (LINE_RULES if front else []) + CODE_RULES
+        for rule in rules:
             m = rule.pattern.search(line)
             if not m:
+                continue
+            if rule.exclude is not None and rule.exclude.search(m.group(0)):
+                continue
+            if rule.context is not None and not rule.context.search(line):
                 continue
             # F4: si hay focus-visible en la misma línea, no es problema
             if rule.id == "F4" and "focus-visible" in line:
                 continue
-            out.append({"file": path, "line": n, "id": rule.id, "sev": rule.sev,
-                        "msg": rule.msg, "fix": rule.fix,
-                        "match": m.group(0)[:80]})
-        if EMOJI_CTX.search(line):
-            out.append({"file": path, "line": n, "id": "V8", "sev": "media",
-                        "msg": "Emoji usado como icono",
-                        "fix": "Un set de iconos (Lucide/Phosphor) + texto",
-                        "match": line.strip()[:80]})
+            out.append(finding(path, n, rule.id, rule.sev, rule.msg, rule.fix, m.group(0)))
+        if front and EMOJI_CTX.search(line):
+            out.append(finding(path, n, "V8", "media", "Emoji usado como icono",
+                               "Un set de iconos (Lucide/Phosphor) + texto", line.strip()))
+        # R1 en varias líneas: `except ...:` / `catch (e) {` seguido de pass / }
+        nxt = lines[n].strip() if n < len(lines) else ""
+        if re.match(r"\s*except\b[^:]*:\s*(?:#.*)?$", line) and nxt in ("pass", "...", "continue"):
+            out.append(finding(path, n, "R1", "alta", "Excepción tragada",
+                               "Gestiónala o déjala subir; como mínimo, regístrala",
+                               f"{line.strip()} {nxt}"))
+        elif re.search(r"catch\s*(?:\([^)]*\))?\s*\{\s*$", line) and nxt.startswith("}"):
+            out.append(finding(path, n, "R1", "alta", "Excepción tragada (catch vacío)",
+                               "Gestiónala o déjala subir; como mínimo, regístrala",
+                               f"{line.strip()} {nxt}"))
+        if name == "package.json" and DEP_OPEN.search(line):
+            out.append(finding(path, n, "D2", "media", "Dependencia con versión abierta",
+                               "Fija versiones (^ o exacta) y sube el lockfile",
+                               DEP_OPEN.search(line).group(0)))
     return out, text
 
 
@@ -162,8 +298,29 @@ def project_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
+             "npm-shrinkwrap.json"}
+PY_LOCKS = {"poetry.lock", "uv.lock", "Pipfile.lock", "pdm.lock"}
+
+
+def lockfile_checks(paths: list[str]) -> list[dict]:
+    """D2: manifiestos de dependencias sin lockfile al lado."""
+    out = []
+    for f in paths:
+        d, name = os.path.split(f)
+        siblings = set(os.listdir(d or "."))
+        if name == "package.json" and not (siblings & LOCKFILES):
+            out.append(finding(f, 0, "D2", "media", "package.json sin lockfile",
+                               "Genera y sube el lockfile; en CI usa npm ci / pnpm i --frozen-lockfile"))
+        if name == "pyproject.toml" and not (siblings & PY_LOCKS) \
+                and "requirements.txt" not in siblings:
+            out.append(finding(f, 0, "D2", "baja", "pyproject.toml sin lockfile",
+                               "Usa uv/poetry/pdm lock y súbelo al repositorio"))
+    return out
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Escáner de antipatrones AI slop")
+    ap = argparse.ArgumentParser(description="Escáner de malas prácticas de código generado por IA")
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--json", action="store_true", help="salida JSON")
     ap.add_argument("--min", choices=list(SEV_ORDER), default="baja",
@@ -175,8 +332,15 @@ def main() -> int:
         res, text = scan_file(f)
         findings.extend(res)
         texts[f] = text
-    findings.extend(project_checks(texts))
-    findings = [x for x in findings if SEV_ORDER[x["sev"]] >= SEV_ORDER[args.min]]
+    findings.extend(project_checks({k: v for k, v in texts.items() if is_front(k)}))
+    findings.extend(lockfile_checks(list(texts)))
+    seen, unique = set(), []
+    for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
+        key = (x["file"], x["line"], x["id"]) + (() if x["id"] == "S1" else (x["msg"],))
+        if key not in seen:
+            seen.add(key)
+            unique.append(x)
+    findings = [x for x in unique if SEV_ORDER[x["sev"]] >= SEV_ORDER[args.min]]
     findings.sort(key=lambda x: (-SEV_ORDER[x["sev"]], x["file"], x["line"]))
 
     high = sum(1 for x in findings if x["sev"] == "alta")

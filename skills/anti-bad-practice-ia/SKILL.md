@@ -1,25 +1,43 @@
 ---
 name: anti-bad-practice-ia
-description: Diseña y revisa interfaces web y de apps para que no parezcan hechas por IA ("AI slop"). Úsala al crear, rediseñar o revisar una landing, web, dashboard o app (HTML, CSS, Tailwind, React, Vue, Svelte), al elegir colores, tipografía, layout o componentes, o cuando pidan "que no parezca hecho con IA", "quitar el look genérico", "revisar el diseño" o "anti slop". Incluye tendencias de IA en frontend (2026), antipatrones visuales, de estructura y funcionales, las buenas prácticas que los reemplazan, y un escáner de código.
+description: Evita y corrige las malas prácticas típicas del código y el diseño generados por IA. Úsala (1) al crear, rediseñar o revisar UI web o de apps (HTML, CSS, Tailwind, React, Vue, Svelte) para que no parezca hecha por IA ("AI slop": degradado morado, Inter, hero + 3 tarjetas, botones muertos); y (2) al escribir, revisar o refactorizar código de backend, APIs, scripts, tests o bases de datos generado con IA, para evitar secretos en el código, inyección SQL, eval/shell, TLS desactivado, paquetes inventados (slopsquatting), duplicación, sobreingeniería, excepciones tragadas, tests trucados o saltados y consultas N+1. También cuando pidan "revisar el código de la IA", "que no parezca hecho con IA", "buenas prácticas" o "anti slop". Incluye tendencias, antipatrones, buenas prácticas, checklist y un escáner.
 license: MIT
 compatibility: claude-code, opencode
 ---
 
-# anti-bad-practice-ia: diseño web sin "AI slop"
+# anti-bad-practice-ia: código y diseño sin malas prácticas de IA
 
-Cuando el prompt es vago, los modelos usan el **diseño promedio**: degradado morado, Inter, hero centrado, tres tarjetas iguales y botones que no hacen nada. Esta skill sustituye esos valores por defecto con **decisiones explícitas** y termina con una revisión.
+Cuando el prompt es vago, los modelos usan **lo promedio**. En diseño eso es degradado morado, Inter, hero centrado y botones que no hacen nada. En código es SQL concatenado, secretos escritos a mano, excepciones tragadas, duplicación y tests que no prueban nada. Esta skill sustituye esos valores por defecto con **decisiones explícitas** y termina siempre con una revisión.
 
 ## Cuándo leer cada referencia
 
 | Archivo | Léelo cuando… |
 |---|---|
-| [references/antipatrones.md](references/antipatrones.md) | Vayas a revisar UI existente o quieras saber qué evitar |
+| [references/antipatrones.md](references/antipatrones.md) | Vayas a revisar UI existente o quieras saber qué evitar en diseño |
 | [references/buenas-practicas.md](references/buenas-practicas.md) | Vayas a diseñar o construir UI (siempre antes de escribir código) |
+| [references/codigo-antipatrones.md](references/codigo-antipatrones.md) | Vayas a revisar código de backend, APIs, scripts, tests o datos |
+| [references/codigo-buenas-practicas.md](references/codigo-buenas-practicas.md) | Vayas a escribir o corregir ese código |
 | [references/tendencias.md](references/tendencias.md) | Pregunten por tendencias, generative UI, MCP o herramientas |
-| [references/checklist.md](references/checklist.md) | Antes de dar por terminada cualquier UI |
+| [references/checklist.md](references/checklist.md) | Antes de dar por terminado cualquier cambio (UI o código) |
 | [references/fuentes.md](references/fuentes.md) | Necesites citar de dónde sale una regla |
 
-## Flujo de trabajo
+## Si la tarea es de código (no UI)
+
+1. **Antes de escribir**: lee el `CLAUDE.md` o `AGENTS.md` y las convenciones del repo, y **busca utilidades existentes** para reutilizarlas.
+2. **Al escribir**, por defecto:
+   - Secretos desde variables de entorno o un gestor de secretos; **nunca** en el código.
+   - Consultas parametrizadas; nada de `eval`, `exec` ni `shell=True`; TLS siempre verificado.
+   - Entradas validadas con un esquema en el servidor; autorización sobre **el recurso**, no solo sobre la sesión.
+   - Errores con tipo concreto y contexto; **nunca** tragar excepciones ni devolver datos inventados. Timeouts en toda llamada externa.
+   - La solución más simple que funcione: sin capas, fábricas ni archivos «por si acaso». Comentarios que explican el porqué.
+   - Ninguna dependencia nueva sin comprobar que existe, es legítima y hace falta. Versiones fijadas con lockfile.
+   - Listados paginados, sin consultas N+1 y con transacciones en las escrituras relacionadas.
+3. **Tests**: prueban el comportamiento, mockean solo los límites del sistema y tienen aserciones concretas. **Nunca** modifiques, saltes ni borres tests para que pasen, ni devuelvas a mano el resultado esperado.
+4. **Antes de decir que funciona**: ejecuta los tests, el linter y el comprobador de tipos, y después `python scripts/scan.py <ruta>`. Recorre la sección «Código» de [checklist.md](references/checklist.md). Cambios pequeños y enfocados.
+
+Detalle y motivos: [codigo-antipatrones.md](references/codigo-antipatrones.md) → [codigo-buenas-practicas.md](references/codigo-buenas-practicas.md).
+
+## Si la tarea es de UI: flujo de trabajo
 
 ### 1. Dirección antes que código
 Antes de escribir una línea de UI, decide y escribe (en `DESIGN.md` si el proyecto no tiene uno):

@@ -31,3 +31,45 @@ Repásala antes de dar por terminada cualquier UI. Corrige cada casilla que fall
 - [ ] Los formularios tienen errores en línea, el foco en el primer error y el botón con estado de envío.
 - [ ] Probado a 375 px, con zonas táctiles de ≥ 44 px.
 - [ ] `python scripts/scan.py <ruta>` sin hallazgos de severidad **alta**.
+
+## Código (fuera del frontend)
+Detalle en [codigo-antipatrones.md](codigo-antipatrones.md) y [codigo-buenas-practicas.md](codigo-buenas-practicas.md).
+
+**Seguridad**
+- [ ] No hay secretos en el código; todo sale de variables de entorno o de un gestor de secretos.
+- [ ] Todas las consultas son parametrizadas; no hay SQL concatenado.
+- [ ] Ni `eval` ni `exec`, ni `shell=True` con datos externos; tampoco deserialización insegura.
+- [ ] TLS verificado; criptografía adecuada (argon2id/bcrypt, generador criptográfico para tokens).
+- [ ] Las entradas se validan con un esquema en el servidor.
+- [ ] Cada endpoint comprueba la autorización sobre el recurso, no solo la sesión.
+- [ ] Sin datos sensibles en logs ni trazas devueltas al cliente; CORS y `DEBUG` correctos.
+
+**Dependencias**
+- [ ] Cada paquete nuevo existe, es legítimo y hace falta.
+- [ ] Hay lockfile subido al repo y las versiones están fijadas.
+
+**Mantenibilidad**
+- [ ] Se reutiliza lo que ya existía; no hay duplicación nueva.
+- [ ] No hay abstracciones sin un uso real, ni código muerto, ni placeholders.
+- [ ] Los comentarios explican el porqué, no el qué; no narran la conversación con la IA.
+- [ ] Sin `any` ni `ignore` injustificados; se siguen las convenciones del repo.
+- [ ] El diff es pequeño y trata un solo tema.
+
+**Errores**
+- [ ] No hay excepciones tragadas ni valores de reserva silenciosos.
+- [ ] Toda llamada externa tiene timeout, y los reintentos tienen límite y backoff.
+- [ ] Los mensajes de error tienen contexto y conservan la causa original.
+
+**Tests**
+- [ ] Los tests prueban el comportamiento, con aserciones concretas que fallarían si se rompe la lógica.
+- [ ] No se modificaron, saltaron ni borraron tests para que pasaran.
+- [ ] Hay tests de errores, límites y permisos.
+
+**Datos**
+- [ ] No hay consultas N+1; los listados están paginados y tienen índices.
+- [ ] Las migraciones son reversibles y las escrituras relacionadas van en transacción.
+
+**Proceso**
+- [ ] Ejecuté los tests, el linter y el comprobador de tipos antes de decir que funciona.
+- [ ] Una persona revisó y entiende el cambio.
+- [ ] `python scripts/scan.py <ruta>` no da hallazgos de severidad **alta**.
