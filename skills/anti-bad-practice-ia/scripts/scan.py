@@ -730,6 +730,160 @@ def php_dead_code(path: str, text: str, count) -> list[dict]:
     return out
 
 
+# Lógica y peticiones (G). Ver codigo-antipatrones.md §G
+LOGIC_EXTS = JS_EXTS | {".html", ".htm", ".php"}
+REQ = r"\bfetch\s*\(|\baxios(?:\.\w+)?\s*\(|\$\.(?:ajax|get|post|getJSON)\s*\(|\bky(?:\.\w+)?\s*\("
+MONEY = r"(?:price|precio|amount|importe|total|subtotal|saldo|balance|coste|cost|tarifa|iva|tax)"
+
+
+def call_span(text: str, open_paren: int) -> int:
+    """Posición del paréntesis que cierra el que abre en open_paren (ignora strings simples)."""
+    depth, i, quote = 0, open_paren, None
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in "'\"`":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return len(text) - 1
+
+
+def G(path, text, pos, gid, sev, msg, fix):
+    n = line_of(text, pos)
+    if ignored(text, n):
+        return None
+    line = text.splitlines()[n - 1] if n - 1 < len(text.splitlines()) else ""
+    return finding(path, n, gid, sev, msg, fix, line.strip())
+
+
+def logic_checks(texts: dict[str, str]) -> list[dict]:
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        if ext in LOGIC_EXTS:
+            out.extend(js_logic(path, text))
+        if ext == ".py":
+            out.extend(py_logic(path, text))
+    return [f for f in out if f]
+
+
+def js_logic(path: str, text: str) -> list:
+    out = []
+    # G1 / G4 / G9: bloques useEffect
+    for m in re.finditer(r"\buseEffect\s*\(", text):
+        end = call_span(text, m.end() - 1)
+        block = text[m.end():end]
+        has_deps = re.search(r",\s*\[[^\]]*\]\s*$", block.strip())
+        has_req = re.search(REQ, block)
+        if has_req and not has_deps:
+            out.append(G(path, text, m.start(), "G1", "alta",
+                         "useEffect con petición y sin array de dependencias (se repite en cada render)",
+                         "Añade las dependencias, o usa una capa de datos con caché (TanStack Query, SWR)"))
+        elif has_req and "setInterval" not in block and not re.search(r"AbortController|\bignore\b|\bcancel|\bactive\s*=|\bisMounted|\bsignal\b|\bstale\b", block):
+            out.append(G(path, text, m.start(), "G4", "media",
+                         "useEffect con petición y sin cancelación (una respuesta vieja puede pisar a la nueva)",
+                         "AbortController en la limpieza (return () => controller.abort()) o bandera ignore"))
+        body = re.sub(r",\s*\[[^\]]*\]\s*$", "", block.strip())
+        inner = re.sub(r"^\(\)\s*=>\s*\{?|\}\s*$", "", body).strip().rstrip(";")
+        if not has_req and re.fullmatch(r"set[A-Z]\w*\((?:(?!\b(?:fetch|subscribe|addEventListener|setTimeout|setInterval)\b)[^;])*\)", inner, re.S):
+            out.append(G(path, text, m.start(), "G9", "baja",
+                         "useEffect que solo hace un setState (¿estado derivado?)",
+                         "Calcúlalo al renderizar (o con useMemo si es caro); una sola fuente de verdad"))
+    # G5: polling frecuente
+    for m in re.finditer(r"\bsetInterval\s*\(", text):
+        end = call_span(text, m.end() - 1)
+        block = text[m.end():end]
+        ms = re.search(r",\s*(\d+)\s*$", block.strip())
+        if re.search(REQ, block) and ms and int(ms.group(1)) < 10000:
+            out.append(G(path, text, m.start(), "G5", "media",
+                         f"Polling cada {ms.group(1)} ms",
+                         "Intervalo ≥ 30 s, pausa con la pestaña oculta, o SSE/WebSocket si es tiempo real"))
+    lines = text.splitlines()
+    has_debounce = re.search(r"debounce|throttle|useDeferredValue|setTimeout", text, re.I)
+    for i, line in enumerate(lines):
+        if IGNORE_MARK in line:
+            continue
+        n = i + 1
+        prev = "\n".join(lines[max(0, i - 3):i])
+        # G2: await de red dentro de un bucle
+        if re.search(r"\bawait\s+(?:" + REQ + r")", line) and re.search(r"\bfor\s*\(|\bwhile\s*\(|\bfor\s+await\b", prev):
+            out.append(finding(path, n, "G2", "media", "await de una petición dentro de un bucle (en cascada)",
+                               "Promise.all con límite de concurrencia, o un endpoint que acepte varios IDs", line.strip()))
+        # G2: dos awaits de red seguidos e independientes
+        m1 = re.search(r"\b(?:const|let|var)\s+(\w+)\s*=\s*await\s+(?:" + REQ + r")", line)
+        if m1 and i + 1 < len(lines):
+            nxt = lines[i + 1]
+            if re.search(r"=\s*await\s+(?:" + REQ + r")", nxt) and not re.search(r"\b" + re.escape(m1.group(1)) + r"\b", nxt):
+                out.append(finding(path, n, "G2", "baja", "Dos peticiones seguidas que no dependen una de otra",
+                                   "await Promise.all([a, b]) para hacerlas en paralelo", line.strip()))
+        # G3: petición en cada tecla/scroll sin debounce
+        if not has_debounce and re.search(r"onChange|onInput|onKey(?:Up|Down)|['\"](?:input|keyup|keydown|scroll|resize)['\"]|@input|v-on:input|oninput", line):
+            near = "\n".join(lines[i:i + 6])
+            if re.search(REQ, near):
+                out.append(finding(path, n, "G3", "media", "Petición en cada tecla, scroll o resize sin debounce",
+                                   "Debounce de 250–400 ms (throttle en scroll) y cancela la petición anterior", line.strip()))
+        # G6: una petición por elemento
+        if re.search(r"\.(?:map|forEach)\(\s*(?:async\s*)?\(?\w*\)?\s*=>\s*(?:\{[^}]*)?(?:" + REQ + r")", line):
+            out.append(finding(path, n, "G6", "media", "Una petición por cada elemento de la lista (N+1 desde el cliente)",
+                               "Un endpoint que acepte varios IDs, o que devuelva los datos ya incluidos", line.strip()))
+        # G17: forEach(async)
+        if re.search(r"\.forEach\(\s*async\b", line):
+            out.append(finding(path, n, "G17", "alta", "forEach(async …) no espera a las promesas",
+                               "for…of con await, o await Promise.all(items.map(async …))", line.strip()))
+        # G16: == en vez de ===
+        if path.endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte")) \
+                and re.search(r"[^=!<>]==[^=]|!=[^=]", re.sub(r"(['\"`]).*?\1", "", line)) \
+                and not re.search(r"[=!]=\s*null\b", line):
+            out.append(finding(path, n, "G16", "baja", "Comparación laxa (== / !=)",
+                               "Usa === y !==", line.strip()))
+        # G12: dinero en coma flotante
+        if re.search(r"(?i)\bparseFloat\s*\([^)]*" + MONEY + r"|" + MONEY + r"\w*\s*[*/+\-]=?\s*(?:0\.\d+|1\.\d+)\b", line):
+            out.append(finding(path, n, "G12", "media", "Dinero con decimales en coma flotante",
+                               "Enteros en céntimos o un tipo decimal; redondeo explícito en un solo punto", line.strip()))
+        # G13: fecha sin hora interpretada en UTC
+        if re.search(r"new\s+Date\(\s*['\"`]\d{4}-\d{2}-\d{2}['\"`]\s*\)", line):
+            out.append(finding(path, n, "G13", "baja", "new Date(\"AAAA-MM-DD\") se interpreta en UTC (puede salir el día anterior)",
+                               "Trata la fecha como texto o constrúyela con la zona explícita (Temporal.PlainDate, date-fns-tz)", line.strip()))
+    # G8: respuestas sin comprobar
+    if re.search(r"\bfetch\s*\(", text) and re.search(r"\.json\(\)", text) and not re.search(r"\.ok\b|\.status\b|throwOnError|ky\b", text):
+        m = re.search(r"\.json\(\)", text)
+        out.append(G(path, text, m.start(), "G8", "media",
+                     "fetch sin comprobar res.ok (un 404 o un 500 no lanza error)",
+                     "if (!res.ok) throw new Error(`HTTP ${res.status}`) antes de leer el cuerpo"))
+    return out
+
+
+def py_logic(path: str, text: str) -> list:
+    out = []
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if IGNORE_MARK in line:
+            continue
+        n = i + 1
+        if re.search(r"\bdatetime\.(?:now\(\s*\)|utcnow\(\s*\))", line):
+            out.append(finding(path, n, "G13", "baja", "Fecha sin zona horaria (datetime.now()/utcnow())",  # anti-slop: ignore
+                               "datetime.now(timezone.utc) y convertir a la zona del usuario solo al mostrar", line.strip()))
+        if re.search(r"(?i)\bfloat\s*\([^)]*" + MONEY, line):
+            out.append(finding(path, n, "G12", "media", "Dinero con float",
+                               "decimal.Decimal o enteros en céntimos", line.strip()))
+        if re.search(r"\b(?:requests|httpx)\.(?:get|post|put|delete)\s*\(", line) \
+                and re.search(r"^\s*for\s.+:\s*$|^\s*while\s.+:\s*$", "\n".join(lines[max(0, i - 3):i]), re.M):
+            out.append(finding(path, n, "G2", "media", "Petición HTTP dentro de un bucle",
+                               "Petición por lotes o en paralelo (asyncio.gather / httpx.AsyncClient)", line.strip()))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -762,6 +916,7 @@ def main() -> int:
     findings.extend(css_checks(front_texts))
     findings.extend(dead_code_checks(texts))
     findings.extend(legal_checks(texts))
+    findings.extend(logic_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

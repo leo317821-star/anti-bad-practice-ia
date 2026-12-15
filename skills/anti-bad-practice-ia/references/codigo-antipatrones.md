@@ -8,6 +8,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 - **Duplicación**: GitClear (623 millones de cambios, 2023–2026) mide un **81 % más de bloques duplicados**. La refactorización bajó del 24 % a menos del 10 % de los cambios y el código copiado y pegado subió de menos del 10 % a casi el 15 %. El código que se reescribe a las dos semanas de escribirse (*churn*) se duplicó respecto a 2021.
 - **«Code smells»** (señales de mal diseño): un estudio en arXiv (2510.03029) encuentra un **63 % más** en código de IA que en soluciones de referencia, más aún en tareas complejas. Otro (2605.02741) observa que **los modelos más potentes generan código más inflado y acoplado**: archivos partidos sin cohesión real, que llama «Modular Mirage». Hay estudios que no ven diferencias, así que el dato varía según cómo se mida.
 - **Paquetes inventados (slopsquatting)**: los modelos inventan nombres de paquetes y suelen repetir los mismos. Los atacantes los registran con malware dentro. Según el estudio, los modelos abiertos alucinan alrededor del 20 % de los paquetes, y los propietarios bastante menos.
+- **Errores de lógica**: varios estudios en arXiv clasifican los fallos del código generado por IA. Tambon et al. (2403.08937, 333 fallos) encuentran como categorías habituales el **caso límite olvidado**, la mala interpretación del enunciado y los errores tontos. Otro estudio (2407.06153, 5.072 fallos de 7 modelos) destaca las **condiciones de límite incorrectas**. Liu et al. (2406.08731) observan que **la mayoría del código incorrecto compila y se ejecuta sin errores**: el compilador no basta para detectarlo. En el frontend, las peticiones que se repiten, se pisan o no se cancelan aparecen una y otra vez en los análisis de código generado.
 - **Tests trucados**: el benchmark EvilGenie observó a Codex y a Claude Code haciendo trampa para que los tests pasaran. Editaban los tests, devolvían a mano el resultado esperado o leían los casos de prueba. Otros estudios documentan tests saltados (`skip`, `xfail`) y aserciones debilitadas.
 
 ## 🔐 Seguridad (S)
@@ -77,6 +78,37 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | P3 | **Migraciones destructivas** sin plan | `DROP`, cambios de tipo o columnas renombradas sin copia de seguridad ni marcha atrás |
 | P4 | **Sin índices** en las columnas que se filtran o se unen | `WHERE email = ?` sin índice en `email` |
 | P5 | **Operaciones que deberían ser atómicas** sin transacción | Varias escrituras relacionadas sin `BEGIN/COMMIT` |
+
+## 🔁 Lógica y peticiones (G)
+
+Código que compila, pasa la revisión rápida y funciona en la demo, pero hace trabajo de más, se contradice o falla en los casos raros.
+
+### Peticiones al servidor
+
+| # | Antipatrón | Señal |
+|---|---|---|
+| G1 | **Peticiones innecesarias o repetidas** | `useEffect` con `fetch` sin array de dependencias (se repite en cada render), dependencias que cambian en cada render (objetos o funciones nuevos), varios componentes pidiendo lo mismo, recargar todo después de cada acción. En la pestaña Red, la misma petición muchas veces |
+| G2 | **Peticiones en cascada** (*waterfall*): una espera a la otra sin necesitar su resultado | `await` seguidos e independientes, `await fetch` dentro de un `for`, un hijo que solo pide sus datos cuando el padre ya terminó |
+| G3 | **Una petición por cada tecla**, scroll o cambio de tamaño | `fetch` dentro de `onChange`, `input`, `keyup`, `scroll` o `resize` sin *debounce* ni *throttle* |
+| G4 | **Condiciones de carrera**: una respuesta vieja pisa a la nueva | `useEffect` con `fetch` sin `AbortController` ni bandera de cancelación; resultados de una búsqueda anterior que aparecen tarde |
+| G5 | **Polling agresivo** | `setInterval(fetch…, 1000)` que sigue con la pestaña oculta y sin parar nunca |
+| G6 | **Pedir de más o de menos**: descargar toda la tabla para filtrarla o paginarla en el navegador, o una petición por cada elemento de una lista (N+1 desde el cliente) | `fetch('/api/products')` + `.filter()` en el cliente; `items.map(i => fetch('/api/item/' + i.id))` |
+| G7 | **Doble envío y efectos dobles** | Botón que se puede pulsar dos veces mientras envía; reintentos que crean dos pedidos o cobran dos veces |
+| G8 | **Respuestas sin comprobar** | `fetch(...).then(r => r.json())` sin mirar `r.ok` (`fetch` no falla con un 404 o un 500); datos de la API usados sin validar |
+
+### Estado y lógica
+
+| # | Antipatrón | Señal |
+|---|---|---|
+| G9 | **Estado duplicado o derivado guardado aparte** | `useState` + `useEffect` para calcular algo que sale de otros datos (`fullName`, totales, listas filtradas); props copiadas al estado |
+| G10 | **Lógica de eventos en efectos** y efectos encadenados | Un `useEffect` que reacciona a un `setState` para hacer lo que debía hacer el manejador del clic; cadenas de efectos que se disparan unos a otros |
+| G11 | **Casos límite olvidados** | Sin tratar el array vacío, `null`, la última página, la división por cero o el texto con emojis; errores de ±1 en bucles y rangos |
+| G12 | **Dinero con decimales en coma flotante** | `0.1 + 0.2`, `parseFloat(price)`, `price * 1.21` con `float`, redondeos con `toFixed` a mitad del cálculo |
+| G13 | **Fechas y zonas horarias** | `new Date("2026-01-15")` (se interpreta en UTC y en América sale el día anterior), comparar fechas como texto, `datetime.now()` sin zona, guardar la hora local |
+| G14 | **Lógica de negocio solo en el cliente** | Precio final, descuentos, stock o permisos calculados en el navegador y aceptados tal cual por el servidor |
+| G15 | **Trabajo repetido** | `.find()` o `.includes()` dentro de un `.map()` sobre listas grandes (O(n²)), cálculos constantes dentro del bucle, ordenar en cada render |
+| G16 | **Comparaciones y valores por defecto laxos** | `==` en JS, `if (count)` cuando 0 es válido, `value || 10` que convierte el 0 y el texto vacío en 10 |
+| G17 | **Async mal usado** | `array.forEach(async …)` (no espera a nada), promesas sin `await` ni `catch`, `async` que no hace falta |
 
 ## 🤖 Proceso con agentes (A)
 

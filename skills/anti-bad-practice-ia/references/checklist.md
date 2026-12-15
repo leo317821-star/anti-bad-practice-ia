@@ -79,6 +79,13 @@ Detalle en [codigo-antipatrones.md](codigo-antipatrones.md) y [codigo-buenas-pra
 
 **Datos**
 - [ ] No hay consultas N+1; los listados están paginados y tienen índices.
+- [ ] **Lógica y peticiones**: en la pestaña Red, cada pantalla y cada acción hace solo las peticiones necesarias (sin repeticiones, sin cascadas, sin una por tecla ni una por elemento).
+- [ ] Las peticiones de los efectos se cancelan al cambiar o desmontar; `res.ok` se comprueba y la respuesta se valida.
+- [ ] Los envíos no se pueden duplicar (botón deshabilitado y clave de idempotencia en el servidor).
+- [ ] Nada de estado derivado guardado aparte ni lógica de eventos en efectos.
+- [ ] Casos límite probados: vacío, nulo, 0, último elemento, última página.
+- [ ] Dinero en céntimos o decimal; fechas en UTC con zona explícita; precios y permisos los decide el servidor.
+- [ ] `===` y `??`; ningún `forEach(async)` ni promesas sueltas.
 - [ ] Las migraciones son reversibles y las escrituras relacionadas van en transacción.
 
 **Proceso**

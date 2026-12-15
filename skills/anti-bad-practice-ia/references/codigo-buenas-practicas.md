@@ -74,6 +74,30 @@ La seguridad se basa en **OWASP**: la guía rápida de *Secure Coding Practices*
 | P4 | Índices en las columnas que se filtran, ordenan o unen. Revisar las consultas lentas con `EXPLAIN`. |
 | P5 | **Transacciones** en las escrituras relacionadas. Operaciones idempotentes (que se pueden repetir sin efectos dobles) cuando hay reintentos. |
 
+## 🔁 Lógica y peticiones
+
+Regla general: **cada petición al servidor debe tener un motivo**. Abre la pestaña Red del navegador y mira cuántas peticiones hace cada pantalla y cada acción.
+
+| # | Lo correcto |
+|---|---|
+| G1 | **Una capa de datos con caché y deduplicación** (TanStack Query, SWR, RTK Query, el caché de `fetch` de tu framework o los loaders de React Router y Remix): varios componentes que piden lo mismo comparten una sola petición. Dependencias de efecto estables (valores primitivos, `useCallback`/`useMemo` cuando haga falta). Tras una acción, **invalida solo lo que cambió**. Cabeceras de caché HTTP (`Cache-Control`, `ETag`) en el servidor. |
+| G2 | **En paralelo lo que es independiente**: `await Promise.all([a(), b()])`. Para listas, `Promise.all(items.map(...))` con un límite de concurrencia, o mejor un endpoint que acepte varios IDs. Carga los datos de la ruta en el servidor o en el loader, no componente a componente. |
+| G3 | **Debounce** de 250–400 ms en buscadores, mínimo 2–3 caracteres y **cancelar la petición anterior**. **Throttle** en scroll y resize. Si los datos son pocos, cárgalos una vez y filtra en el cliente. |
+| G4 | En cada efecto que pide datos, **limpieza**: `AbortController` (`return () => controller.abort()`) o una bandera `ignore`. Las librerías de la regla G1 ya lo resuelven. Muestra siempre el resultado de **la última** petición. |
+| G5 | Intervalos razonables (30–60 s o más), **pausa con la pestaña oculta** (`document.visibilityState`), espera creciente si no hay cambios y peticiones condicionales (`If-None-Match` → 304). Si de verdad es tiempo real, SSE o WebSocket. |
+| G6 | **Filtrar, ordenar y paginar en el servidor** y pedir solo los campos que se usan. Endpoints que devuelven lo que necesita la pantalla en una sola petición (o *batch* por IDs). |
+| G7 | Botón **deshabilitado y con estado** («Enviando…») mientras se envía. En el servidor, **clave de idempotencia** (`Idempotency-Key`) o restricciones únicas para que repetir la petición no duplique nada. Los reintentos, solo en operaciones idempotentes. |
+| G8 | `` if (!res.ok) throw new Error(`HTTP ${res.status}`) `` antes de leer el cuerpo. **Valida la respuesta con un esquema** (Zod, Valibot) en el límite, igual que validas lo que entra en el servidor. |
+| G9 | **Una sola fuente de verdad.** Lo que se puede calcular a partir de otros datos se calcula **al renderizar** (`const total = items.reduce(...)`), con `useMemo` solo si es caro. Ver *You Might Not Need an Effect* (react.dev). |
+| G10 | La lógica que responde a una acción va **en el manejador del evento**. Los efectos, solo para sincronizar con sistemas externos (suscripciones, APIs del navegador, widgets de terceros). |
+| G11 | **Cláusulas de guarda** al principio (vacío, nulo, fuera de rango) y tests de límites: 0, 1, el máximo, el último elemento, la última página, Unicode. Antes de dar algo por bueno, pregúntate qué pasa con la lista vacía. |
+| G12 | Dinero en **enteros de la unidad mínima** (céntimos) o en `Decimal` (Python), `BigDecimal` (Java), `NUMERIC` (SQL). Redondeo explícito y en un solo punto, con la regla que marque la normativa. Formato con `Intl.NumberFormat`. |
+| G13 | **UTC en el servidor y en la base de datos**, ISO 8601 con zona (`2026-01-15T10:00:00Z`), fechas sin hora como texto `YYYY-MM-DD` sin convertirlas a `Date`. Convierte a la zona del usuario solo al mostrar (`Intl.DateTimeFormat`, `Temporal`, `date-fns-tz`). En Python, `datetime.now(timezone.utc)`. |
+| G14 | **El servidor recalcula y decide**: precios, descuentos, stock y permisos. El cliente solo muestra una estimación. |
+| G15 | Índices con `Map`/`Set` (`const byId = new Map(items.map(i => [i.id, i]))`), cálculos invariantes fuera del bucle y memorizar solo lo que se ha medido como lento. |
+| G16 | `===` siempre. `??` para valores por defecto (`value ?? 10` respeta el 0 y el texto vacío). Comprobaciones explícitas (`count !== undefined`, `list.length > 0`). |
+| G17 | `for…of` con `await` si tiene que ser en orden, `Promise.all` si puede ir en paralelo; nunca `forEach(async)`. Toda promesa con `await` o con `.catch`; activa `@typescript-eslint/no-floating-promises`. |
+
 ## 🤖 Proceso con agentes
 
 | # | Lo correcto |
