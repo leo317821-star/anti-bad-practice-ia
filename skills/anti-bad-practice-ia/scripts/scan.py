@@ -20,6 +20,7 @@ Busca dos tipos de problemas:
     de references/agentes-ia.md.
   * Bases de datos y modelado: códigos P18–P33 de references/bases-de-datos.md.
   * Autenticación y cuentas: códigos S11–S26 de references/autenticacion.md.
+  * Tareas en segundo plano (colas, cron, workers): códigos Y* de references/tareas-segundo-plano.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2721,6 +2722,118 @@ def auth_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+def _ms(expr: str):
+    """Evalúa una duración en milisegundos escrita como producto de números (60 * 60_000)."""
+    nums = re.findall(r"\d[\d_]*", expr)
+    if not nums or not re.fullmatch(r"[\d_\s*]+", expr.strip()):
+        return None
+    v = 1
+    for x in nums:
+        v *= int(x.replace("_", ""))
+    return v
+
+
+def jobs_checks(texts: dict[str, str]) -> list[dict]:
+    """Tareas en segundo plano: colas, cron y workers (Y*)."""
+    out = []
+    has_celery = any(re.search(r"\bCelery\(", t) for t in texts.values())
+    has_acks = any(re.search(r"acks_late|task_acks_late", t) for t in texts.values())
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        if TEST_FILE.search(norm) or re.search(r"(?:^|/)tests?/|(?:^|/)test_\w+\.py$|_test\.py$", norm):
+            continue
+        lines = text.splitlines()
+        # Kubernetes CronJob sin concurrencyPolicy
+        if ext in (".yml", ".yaml"):
+            for doc in re.split(r"^---\s*$", text, flags=re.M):
+                m = re.search(r"^kind:\s*CronJob\b", doc, re.M)
+                if m and "concurrencyPolicy" not in doc:
+                    off = text.find(doc) + m.start()
+                    out.append(finding(path, line_of(text, off), "Y3", "media", "CronJob sin concurrencyPolicy (por defecto Allow: se solapan)",
+                                       "concurrencyPolicy: Forbid (o Replace) y tareas idempotentes", "kind: CronJob"))
+            continue
+        js = ext in (JS_EXTS | {".mts", ".cts"})
+        py = ext == ".py"
+        if not (js or py):
+            continue
+        server = bool(BACKEND_FW.search(text) or re.search(r"\.listen\(\s*(?:\d|PORT|port|process\.env)", text)
+                      or re.search(r"(?:^|/)(?:app|pages)/api/|(?:^|/)route\.[jt]s$|(?:^|/)server/|(?:^|/)routes?/", norm))
+        if py and has_celery and not has_acks and re.search(r"\bCelery\(", text):
+            m = re.search(r"\bCelery\(", text)
+            out.append(finding(path, line_of(text, m.start()), "Y14", "baja", "Celery sin acks_late (el mensaje se confirma antes de procesarlo)",
+                               "task_acks_late = True y task_reject_on_worker_lost = True, con tareas idempotentes"))
+        atomic_indent = None
+        for i, line in enumerate(lines):
+            if IGNORE_MARK in line:
+                continue
+            n = i + 1
+            win = "\n".join(lines[i:i + 8])
+            if js:
+                m = re.search(r"\bset(Timeout|Interval)\(\s*(?:async\s*)?(?:\([^)]*\)\s*=>|function\b|\w+).*?,\s*([\d_\s*]+)\)", win, re.S)
+                if m and m.start() < len(line) and server:
+                    ms = _ms(m.group(2))
+                    if ms and ms >= 60_000:
+                        if m.group(1) == "Timeout":
+                            out.append(finding(path, n, "Y1", "media", f"setTimeout de {ms // 60000} min en el servidor (se pierde al reiniciar o escalar)",
+                                               "Tarea en una cola persistente con retraso (delay)", line.strip()[:90]))
+                        else:
+                            out.append(finding(path, n, "Y2", "media", "setInterval periódico en el servidor web (se ejecuta en cada réplica)",
+                                               "Un único planificador: el cron de la plataforma o el de la cola", line.strip()[:90]))
+                m = re.search(r"\b(?:cron\.schedule|new\s+CronJob|schedule\.scheduleJob|Cron\()\s*\(?", line)
+                if m and server:
+                    out.append(finding(path, n, "Y2", "media", "Cron dentro del proceso del servidor web (una ejecución por réplica)",
+                                       "Un único planificador (cron de la plataforma, repeatable jobs de la cola) con bloqueo", m.group(0)))
+                m = re.search(r"\battempts\s*:\s*(\d+)", line)
+                if m and int(m.group(1)) > 1 and re.search(r"\b(?:add|addBulk|defaultJobOptions|Queue)\b", "\n".join(lines[max(0, i - 6):i + 6])):
+                    ctx = "\n".join(lines[max(0, i - 6):i + 6])
+                    if int(m.group(1)) > 25:
+                        out.append(finding(path, n, "Y6", "media", f"{m.group(1)} reintentos por tarea",
+                                           "3–10 reintentos con espera exponencial; los errores permanentes, a fallidos", m.group(0)))
+                    elif "backoff" not in ctx:
+                        out.append(finding(path, n, "Y6", "baja", "Reintentos sin espera creciente (backoff)",
+                                           "backoff: { type: 'exponential', delay: 1000 }", m.group(0)))
+                m = re.search(r"\bremoveOnFail\s*:\s*true", line)
+                if m:
+                    out.append(finding(path, n, "Y7", "media", "Las tareas fallidas se borran (removeOnFail: true)",
+                                       "Conserva las fallidas (removeOnFail: { count: 1000 }), alerta y reintento manual", m.group(0)))
+                m = re.search(r"\.add(?:Bulk)?\(\s*[\"'`][\w:.-]+[\"'`]\s*,\s*(req(?:uest)?(?:\.body)?|user|order|pedido|customer|cliente|\{\s*(?:user|order|pedido|req)\s*\})\s*[,)]", line)
+                if m:
+                    out.append(finding(path, n, "Y9", "media", "La tarea lleva el objeto entero, no su identificador",
+                                       "Encola solo identificadores ({ userId }) y lee el estado actual al procesar", m.group(0)))
+            if py:
+                ind = len(line) - len(line.lstrip())
+                if re.match(r"\s*with\s+transaction\.atomic\(", line):
+                    atomic_indent = ind
+                elif atomic_indent is not None and line.strip() and ind <= atomic_indent:
+                    atomic_indent = None
+                if atomic_indent is not None and re.search(r"\.(?:delay|apply_async|send_task|enqueue)\(", line) and "on_commit" not in line:
+                    out.append(finding(path, n, "Y4", "media", "Tarea encolada dentro de transaction.atomic() (el worker puede llegar antes del COMMIT)",
+                                       "transaction.on_commit(lambda: tarea.delay(id))", line.strip()[:90]))
+                if server:
+                    m = re.search(r"\b(?:threading\.Thread|Thread)\(\s*target\s*=|\basyncio\.(?:create_task|ensure_future)\(|\bloop\.create_task\(", line)
+                    if m:
+                        out.append(finding(path, n, "Y1", "media", "Trabajo lanzado en un hilo o tarea suelta del servidor web (se pierde al reiniciar)",
+                                           "Cola persistente (Celery, RQ, Dramatiq, arq) o BackgroundTasks solo para lo trivial", m.group(0)))
+                    m = re.search(r"\b(?:BackgroundScheduler|AsyncIOScheduler)\(|\bschedule\.every\(", line)
+                    if m:
+                        out.append(finding(path, n, "Y2", "media", "Planificador dentro del proceso del servidor web (una ejecución por réplica)",
+                                           "Un único planificador (Celery beat, cron de la plataforma) con bloqueo", m.group(0)))
+                m = re.search(r"max_retries\s*=\s*None", line)
+                if m:
+                    out.append(finding(path, n, "Y6", "media", "Reintentos infinitos (max_retries=None)",  # anti-slop: ignore
+                                       "Límite de 3–10 reintentos con retry_backoff=True", m.group(0)))
+                m = re.search(r"autoretry_for\s*=\s*\(\s*Exception\s*,?\s*\)", line)
+                if m and "retry_backoff" not in win and "retry_backoff" not in "\n".join(lines[max(0, i - 4):i]):
+                    out.append(finding(path, n, "Y6", "baja", "Reintenta cualquier excepción sin espera creciente",
+                                       "autoretry_for solo con errores transitorios y retry_backoff=True", m.group(0)))
+                m = re.search(r"\.(?:delay|apply_async)\(\s*(?:args\s*=\s*\[\s*)?(request(?:\.user)?|user|order|pedido|customer|cliente)\s*[,)\]]", line)
+                if m:
+                    out.append(finding(path, n, "Y9", "media", "La tarea lleva el objeto entero, no su identificador",
+                                       "Pasa solo el id (user.id) y lee el estado actual en la tarea", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2770,6 +2883,7 @@ def main() -> int:
     findings.extend(agents_checks(texts))
     findings.extend(db_checks(texts))
     findings.extend(auth_checks(texts))
+    findings.extend(jobs_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

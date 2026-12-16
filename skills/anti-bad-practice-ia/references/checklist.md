@@ -178,6 +178,25 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Tareas en segundo plano
+Detalle en [tareas-segundo-plano.md](tareas-segundo-plano.md).
+
+- [ ] El trabajo diferido va a una cola persistente con *workers*; nada de `setTimeout`, promesas sueltas o hilos en la petición.
+- [ ] Las tareas programadas, en un único planificador (no en cada réplica del servidor web).
+- [ ] Sin ejecuciones solapadas: `concurrencyPolicy: Forbid`, bloqueo o `SKIP LOCKED`.
+- [ ] Se encola después del `COMMIT` (`on_commit`) o con el patrón *outbox*.
+- [ ] Cada tarea es idempotente: repetirla no duplica cobros, emails ni puntos.
+- [ ] Reintentos limitados con espera exponencial y *jitter*, solo para errores transitorios.
+- [ ] Cola de fallidos con alerta, panel y reintento manual; límite de entregas para mensajes envenenados.
+- [ ] Los mensajes llevan identificadores, no objetos enteros ni secretos.
+- [ ] Trabajo grande en lotes reanudables con *timeout* por tarea.
+- [ ] Formato de las tareas compatible durante los despliegues.
+- [ ] Concurrencia y ritmo limitados por proveedor; colas separadas por prioridad.
+- [ ] *Timeout* de visibilidad mayor que la tarea; latido en cada *cron*.
+- [ ] Apagado ordenado de los *workers* y confirmación del mensaje después de procesarlo.
+- [ ] Horarios con zona explícita, fuera del cambio de hora y repartidos.
+- [ ] La infraestructura de colas más simple que aguante la carga medida.
+
 ## Autenticación y cuentas
 Detalle en [autenticacion.md](autenticacion.md).
 

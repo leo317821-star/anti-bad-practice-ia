@@ -85,7 +85,7 @@ El modelado (esquema, restricciones, tipos, multiusuario, migraciones del ORM, c
 | P5 | **Operaciones que deberían ser atómicas** sin transacción | Varias escrituras relacionadas sin `BEGIN/COMMIT` |
 | P6 | **Bloquear el event loop** o el hilo que atiende peticiones | En Node: `readFileSync`, `bcrypt.hashSync`, `JSON.parse` de ficheros enormes o bucles pesados dentro de un handler. En Python: `time.sleep`, `requests` o un driver síncrono dentro de `async def` |
 | P7 | **Crear conexiones o clientes en cada petición** | `new PrismaClient()`, `mysqli_connect`, `create_engine`, `psycopg2.connect` o `new Pool()` dentro del handler; `requests.get` sin `Session` en bucles |
-| P8 | **Trabajo pesado dentro de la petición** | Enviar correos, generar PDFs, redimensionar imágenes o llamar a la IA mientras el usuario espera la respuesta |
+| P8 | **Trabajo pesado dentro de la petición** (cómo diseñar las colas y tareas: [tareas-segundo-plano.md](tareas-segundo-plano.md), Y1–Y16) | Enviar correos, generar PDFs, redimensionar imágenes o llamar a la IA mientras el usuario espera la respuesta |
 | P9 | **Cargar todo en memoria** | `fetchall()`, `.all()`, `findMany()` sin límite, leer un fichero o CSV entero para procesarlo, devolver JSON gigantes |
 | P10 | **Escrituras de una en una** | `INSERT` o `save()` dentro de un bucle de miles de filas |
 | P11 | **Consultas que no pueden usar índices** | `LIKE '%texto%'`, funciones sobre la columna (`WHERE LOWER(email) = ...`, `DATE(created_at) = ...`), `ORDER BY RAND()`, `OFFSET` enormes, `COUNT(*)` en cada carga de página |
