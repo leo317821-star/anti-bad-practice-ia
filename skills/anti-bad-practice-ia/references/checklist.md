@@ -393,6 +393,26 @@ Detalle en [seo.md](seo.md).
 - [ ] `hreflang` recíproco con códigos válidos y `x-default`; sin redirecciones forzadas por idioma o IP.
 - [ ] Alta en Search Console y Bing Webmaster Tools, con el sitemap enviado.
 
+## Privacidad técnica
+Detalle en [privacidad-tecnica.md](privacidad-tecnica.md).
+
+- [ ] Solo los datos necesarios, cuando hacen falta; ubicación aproximada si basta.
+- [ ] Categorías especiales (salud, biometría, menores…) identificadas, cifradas y fuera de analítica, píxeles y logs.
+- [ ] Sin *fingerprinting*; un *hash* del email se trata como dato personal.
+- [ ] Ningún dato personal en URLs; `Referrer-Policy: strict-origin-when-cross-origin`.
+- [ ] Analítica y píxeles sin email, teléfono, nombre ni texto libre; sin píxeles en zonas privadas.
+- [ ] *Session replay* y Sentry enmascarados (`sendDefaultPii: false`, `maskAllInputs`).
+- [ ] Datos a servicios de IA con contrato, sin entrenamiento, con retención mínima y minimizados.
+- [ ] Registro de proveedores con DPA y mecanismo de transferencia fuera del EEE.
+- [ ] Nada sensible en `localStorage`, IndexedDB o caché; limpieza al cerrar sesión.
+- [ ] Datos anonimizados o sintéticos fuera de producción.
+- [ ] Seudonimizar no es anonimizar; HMAC para identificadores estables.
+- [ ] Plazos de conservación por tipo de dato con borrado automático.
+- [ ] El borrado de cuenta llega a la base de datos, los ficheros, los proveedores y (con plazo) las copias.
+- [ ] Exportación de datos desde la cuenta y procedimiento para las peticiones de derechos.
+- [ ] Consentimiento registrado (fecha, versión, opciones) y tan fácil de retirar como de dar.
+- [ ] Revisión de privacidad al añadir analítica, IA o un SDK; registro de actividades al día.
+
 ## Legal (antes de publicar)
 Detalle en [legal.md](legal.md). No es asesoría jurídica: depende del país.
 

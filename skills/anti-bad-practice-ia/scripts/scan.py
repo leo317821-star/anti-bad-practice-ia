@@ -22,6 +22,8 @@ Busca dos tipos de problemas:
   * Autenticación y cuentas: códigos S11–S26 de references/autenticacion.md.
   * Tareas en segundo plano (colas, cron, workers): códigos Y1–Y16 de references/tareas-segundo-plano.md.
   * Tiempo real (WebSocket, SSE, Socket.IO): códigos Y17–Y32 de references/tiempo-real.md.
+  * Privacidad técnica (minimización, URLs, analítica, session replay, retención): códigos L16–L31 de
+    references/privacidad-tecnica.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2935,6 +2937,71 @@ def realtime_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+PII_WORDS = r"(?:e-?mail|correo|phone|tel[eé]fono|telefono|mobile|m[oó]vil|first_?name|last_?name|full_?name|nombre|apellidos?|address|direcci[oó]n|dni|nif|nie|ssn|passport|pasaporte|birth\w*|dob|fecha_?nacimiento)"
+PRIV_LINE_RULES = [
+    ("L19", "media", "Dato personal en la URL (historial, logs, Referer y analítica)",
+     "Envíalo en el cuerpo (POST) y usa identificadores opacos en la URL",
+     re.compile(r"[`\"'][^`\"'\s]*/[^`\"'\s]*[?&](?:e-?mail|correo|phone|tel[eé]fono|telefono|dni|nif|nie|ssn|passport|pasaporte|dob|birth\w*|fecha_?nacimiento|address|direccion)=", re.I)),
+    ("L20", "media", "Dato personal enviado al píxel o a la analítica publicitaria",
+     "Eventos con identificadores internos; nunca email, teléfono ni nombre (ni su hash) sin consentimiento y contrato",
+     re.compile(r"\b(?:gtag|fbq|ttq\.track|snaptr|_hsq\.push|lintrk|twq|rdt)\b\s*\(?[^\n]{0,200}?\b(?:em|ph|fn|ln|email|e-?mail|phone|user_?email|first_?name|last_?name)\b\s*:", re.I)),
+    ("L21", "media", "Sentry envía datos personales por defecto (sendDefaultPii)",
+     "sendDefaultPii: false y filtrado en beforeSend",
+     re.compile(r"\bsendDefaultPii\s*:\s*true|\bsend_default_pii\s*=\s*True")),
+    ("L21", "media", "Grabación de sesión sin enmascarar textos o campos",
+     "maskAllText y maskAllInputs a true; excluye las páginas sensibles",
+     re.compile(r"\bmask(?:AllText|AllInputs|_all_text|_all_inputs|TextInputs|Inputs)\s*:\s*false\b")),
+    ("L19", "media", "Referrer-Policy que envía la URL completa a otros sitios",
+     "Referrer-Policy: strict-origin-when-cross-origin (o no-referrer)",
+     re.compile(r"""(?i)(?:referrer-?policy["']?\s*[:,=]\s*["']?|referrerpolicy\s*=\s*\{?["']|name=["']referrer["']\s+content=["'])(?:unsafe-url|always|no-referrer-when-downgrade)\b""")),
+    ("L24", "media", "Datos personales guardados en el navegador (localStorage)",
+     "En el navegador solo lo imprescindible; datos personales en el servidor y limpieza al cerrar sesión",
+     re.compile(r"\b(?:local|session)Storage\.setItem\(\s*[\"'`][\w.:-]*(?:user|usuario|profile|perfil|e-?mail|correo|dni|nif|address|direccion|phone|telefono|health|salud|patient|paciente|medical|ssn|birth|nacimiento)[\w.:-]*[\"'`]", re.I)),
+    ("L16", "baja", "Geolocalización de alta precisión",
+     "Ubicación aproximada si basta (ciudad, código postal); la precisa solo cuando la función la necesita",
+     re.compile(r"\benableHighAccuracy\s*:\s*true")),
+    ("L18", "media", "Librería de fingerprinting del navegador",
+     "Sin fingerprinting; identificadores con consentimiento y que el usuario pueda borrar",
+     re.compile(r"""["'](?:@fingerprintjs/fingerprintjs(?:-pro)?|fingerprintjs2?|clientjs|@thumbmarkjs/thumbmarkjs|thumbmarkjs|imprint\.js)["']""")),
+]
+
+
+def privacy_checks(texts: dict[str, str]) -> list[dict]:
+    """Privacidad técnica (L16–L31)."""
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        name = os.path.basename(path)
+        norm = path.replace("\\", "/")
+        if TEST_FILE.search(norm) or re.search(r"(?:^|/)tests?/|(?:^|/)test_\w+\.py$|_test\.py$|(?:^|/)(?:seeds?|fixtures|mocks?)/", norm):
+            continue
+        code = ext in (JS_EXTS | {".mts", ".cts", ".py", ".rb", ".php", ".go", ".html", ".htm", ".erb", ".json", ".toml", ".conf"}) \
+            or name in ("_headers", "vercel.json", "netlify.toml", "nginx.conf")
+        if not code:
+            continue
+        markup = ext in {".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro", ".erb", ".php"}
+        seen_fields = set()
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in PRIV_LINE_RULES:
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+            if ext in (JS_EXTS | {".mts", ".cts"}):
+                m = re.search(r"\b(?:analytics|posthog|mixpanel|amplitude|heap|segment|plausible|umami|gtag)\b\.?(?:track|capture|logEvent|people\.set|register)?\s*\(\s*[\"'`][^\"'`]*[\"'`]\s*,\s*\{[^}]*\b(?:email|e-?mail|phone|telefono|first_?name|last_?name|nombre|address|direccion|dni|birth\w*)\b\s*:", line, re.I)
+                if m and not re.search(r"\b(?:gtag|fbq)\b", line):
+                    out.append(finding(path, n, "L20", "baja", "Dato personal en un evento de analítica",
+                                       "Eventos con identificadores internos; los datos del perfil, solo si hacen falta y con contrato", m.group(0)[:90]))
+            if markup:
+                m = re.search(r"""\bname\s*=\s*\{?["'`](dni|nif|nie|ssn|passport|pasaporte|birth_?date|birthdate|date_?of_?birth|dob|fecha_?nacimiento|diagnos\w*|medical\w*|health\w*|salud|religion|religi[oó]n|orientaci[oó]n\w*|sexual\w*)["'`]""", line, re.I)
+                if m and m.group(1).lower() not in seen_fields:
+                    seen_fields.add(m.group(1).lower())
+                    out.append(finding(path, n, "L16", "baja", f"Campo «{m.group(1)}» en un formulario: ¿hace falta?",
+                                       "Pide solo lo necesario; los datos sensibles, con base legal, cifrados y fuera de analítica y logs", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2986,6 +3053,7 @@ def main() -> int:
     findings.extend(auth_checks(texts))
     findings.extend(jobs_checks(texts))
     findings.extend(realtime_checks(texts))
+    findings.extend(privacy_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
