@@ -19,6 +19,7 @@ Busca dos tipos de problemas:
   * Trabajar con agentes de IA (instrucciones, permisos, MCP, CI): códigos A*
     de references/agentes-ia.md.
   * Bases de datos y modelado: códigos P18–P33 de references/bases-de-datos.md.
+  * Autenticación y cuentas: códigos S11–S26 de references/autenticacion.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2623,6 +2624,103 @@ def db_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+AUTH_LINE_RULES = [
+    ("S11", "alta", "Contraseña comparada directamente (autenticación casera, sin hash ni tiempo constante)",
+     "Usa una librería de autenticación; si no, bcrypt.compare / argon2.verify",
+     re.compile(r"\bpass(?:word|wd)\w*\s*[!=]==?\s*\w+(?:\.\w+)*\.pass(?:word|wd)\b|"
+                r"\w+(?:\.\w+)*\.pass(?:word|wd)\s*[!=]==?\s*(?:req\.body\.|body\.|data\.|input\.|form\.)?pass(?:word|wd)\w*\b", re.I)),
+    ("S25", "alta", "Contraseña comparada con un texto fijo (contraseña maestra o cuenta de prueba)",
+     "Sin contraseñas maestras ni cuentas de prueba en producción",
+     re.compile(r"\bpass(?:word|wd)\w*\s*[!=]==?\s*[\"'][^\"'\s]{3,}[\"']", re.I)),
+    ("S12", "media", "bcrypt con coste bajo",
+     "Argon2id, o bcrypt con coste 10 o más",
+     re.compile(r"\bbcrypt\w*\.(?:hash(?:Sync)?|genSalt(?:Sync)?)\(\s*(?:[\w.]+\s*,\s*)?[4-9]\s*\)|gensalt\(\s*(?:rounds\s*=\s*)?[4-9]\s*\)|"
+                r"BCRYPT_ROUNDS\s*[=:]\s*[\"']?[4-9]\b")),
+    ("S14", "media", "El mensaje revela si la cuenta existe",
+     "El mismo mensaje y el mismo tiempo exista o no: «Email o contraseña incorrectos»",
+     re.compile(r"[\"'`][^\"'`]*(?:(?:email|correo|usuario|user|account|cuenta)\s+(?:no existe|no encontrad[oa]|not found|does not exist|doesn't exist|"
+                r"no está registrad[oa]|is not registered|not registered)|contraseña incorrecta|incorrect password|wrong password|invalid password)",  # anti-slop: ignore
+                re.I)),
+    ("S14", "baja", "El registro revela que el email ya tiene cuenta",
+     "Mensaje neutro y aviso por email al dueño de la cuenta",
+     re.compile(r"[\"'`][^\"'`]*(?:email (?:already (?:registered|in use|exists|taken))|ya existe una cuenta|(?:el )?(?:email|correo) ya (?:está|esta) (?:registrado|en uso))",  # anti-slop: ignore
+                re.I)),
+    ("S15", "alta", "JWT firmado con un secreto corto escrito en el código",
+     "Secreto largo y aleatorio desde variables de entorno (o claves asimétricas)",
+     re.compile(r"\bjwt\.(?:sign|encode)\(\s*(?:\{[^{}]*\}|[^,{]+),\s*[\"'][^\"']{0,31}[\"']")),
+    ("S15", "alta", "Secreto de sesión o JWT con valor por defecto",
+     "Sin valor por defecto: que la app no arranque si falta",
+     re.compile(r"\b(?:process\.env\.|os\.(?:environ\.get|getenv)\(\s*[\"'])(?:JWT|SESSION|AUTH|COOKIE|TOKEN|NEXTAUTH|APP)_?(?:SECRET|KEY)\w*[\"']?\s*"
+                r"(?:\|\||\?\?|,)\s*[\"']")),
+    ("S17", "alta", "Cookie de sesión sin HttpOnly o sin Secure",
+     "httpOnly: true, secure: true, sameSite: 'lax'",
+     re.compile(r"\bhttpOnly\s*:\s*false\b|SESSION_COOKIE_(?:HTTPONLY|SECURE)\s*=\s*False|httponly\s*=\s*False", re.I)),
+    ("S19", "alta", "Token de recuperación o verificación predecible",
+     "crypto.randomBytes(32) / secrets.token_urlsafe, guardado como hash, de un solo uso y con caducidad",
+     re.compile(r"\b\w*(?:reset|recover|recovery|verif\w*|confirm\w*|magic|invite)\w*_?token\w*\s*[:=]\s*[^;\n]*"
+                r"(?:Date\.now\(\)|new Date\(\)|time\.time\(\)|\.id\b|\buuid(?:v4|\.v4|4)?\(|randomUUID\(|Math\.random\(|email)", re.I)),
+    ("S19", "alta", "Enlace de recuperación o invitación construido con la cabecera Host",
+     "Usa el dominio de la configuración (APP_URL), nunca la cabecera Host de la petición",
+     re.compile(r"(?=[^\n]*(?:reset|recover|verify|confirm|invite|magic|activate))[^\n]*"
+                r"(?:req\.headers\.host|req\.headers\[[\"']host[\"']\]|req\.get\(\s*[\"']host[\"']\)|request\.host\b|request\.get_host\(\)|"
+                r"headers\(\)\.get\(\s*[\"']host[\"']\))", re.I)),
+    ("S22", "alta", "El rol o los permisos salen de la petición",
+     "El servidor asigna el rol; ignora role/isAdmin del cuerpo",
+     re.compile(r"\b(?:role|roles|is_?admin|isAdmin|permissions|is_staff|is_superuser)\s*[:=]\s*(?:req\.body|request\.(?:json|data|form|POST)|body|input|data)"
+                r"(?:\.|\[\s*[\"'])(?:role|roles|is_?admin|isAdmin|permissions|is_staff|is_superuser)\b")),
+]
+
+
+def auth_checks(texts: dict[str, str]) -> list[dict]:
+    """Autenticación y cuentas (S11–S26)."""
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        if TEST_FILE.search(norm) or re.search(r"(?:^|/)(?:seeds?|fixtures|mocks?|__mocks__)(?:/|\.)", norm, re.I):
+            continue
+        code = ext in (JS_EXTS | {".py", ".mts", ".cts", ".rb", ".php", ".go"})
+        markup = ext in {".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro", ".erb", ".php"}
+        if not (code or markup):
+            continue
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if IGNORE_MARK in line:
+                continue
+            n = i + 1
+            if code:
+                for rid, sev, msg, fix, pat in AUTH_LINE_RULES:
+                    m = pat.search(line)
+                    if m:
+                        out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+                win = "\n".join(lines[i:i + 6])
+                # S15: JWT sin caducidad o con caducidad larga
+                if re.search(r"\bjwt\.sign\(", line) and not re.search(r"\brefresh", line, re.I):
+                    m = re.search(r"expiresIn\s*:\s*[\"'`]?(\d+)\s*([dwy]|days?)\b", win)
+                    if not re.search(r"expiresIn|\bexp\s*:", win):
+                        out.append(finding(path, n, "S15", "media", "JWT sin caducidad (expiresIn)",
+                                           "Access token de 5–15 minutos con refresh token rotado", line.strip()[:90]))
+                    elif m and (m.group(2) in ("w", "y") or int(m.group(1)) > 1):
+                        out.append(finding(path, n, "S15", "media", f"JWT de acceso que dura {m.group(1)}{m.group(2)}",
+                                           "Access token de 5–15 minutos con refresh token rotado", m.group(0)))
+                # S17: cookie de sesión sin httpOnly
+                m = re.search(r"\b(?:res|response|reply|cookies\(\))\.(?:cookie|set|setCookie)\(\s*[\"'`]((?:__Host-|__Secure-)?(?:session|sid|token|auth|jwt|access|refresh)[\w-]*)[\"'`]", line, re.I)
+                if m and not re.search(r"httpOnly\s*:\s*true", win, re.I) and not re.search(r"\.\.\.\w*(?:cookie|options|opts)", win, re.I):
+                    out.append(finding(path, n, "S17", "media", f"Cookie de sesión «{m.group(1)}» sin httpOnly",
+                                       "httpOnly: true, secure: true, sameSite: 'lax'", m.group(0)))
+            if markup:
+                if re.search(r"type\s*=\s*[\"']password[\"']", line):
+                    tag = "\n".join(lines[max(0, i - 3):i + 4])
+                    m = re.search(r"max[lL]ength\s*=\s*\{?[\"']?(\d+)", tag)
+                    if m and int(m.group(1)) < 64:
+                        out.append(finding(path, n, "S12", "media", f"Contraseña limitada a {m.group(1)} caracteres",
+                                           "Permite al menos 64 caracteres (frases de contraseña y gestores)", m.group(0)))
+                    if re.search(r"onpaste\s*=\s*[\"']\s*return\s+false|onPaste\s*=\s*\{[^}]*preventDefault", tag, re.I):
+                        out.append(finding(path, n, "S12", "media", "Se bloquea pegar en el campo de contraseña",
+                                           "Permite pegar: los gestores de contraseñas lo necesitan", "onpaste"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2671,6 +2769,7 @@ def main() -> int:
     findings.extend(i18n_checks(texts))
     findings.extend(agents_checks(texts))
     findings.extend(db_checks(texts))
+    findings.extend(auth_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

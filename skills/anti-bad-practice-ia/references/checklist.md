@@ -178,6 +178,25 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Autenticación y cuentas
+Detalle en [autenticacion.md](autenticacion.md).
+
+- [ ] Autenticación con una librería o proveedor mantenido, no escrita a mano.
+- [ ] Contraseñas con Argon2id (o bcrypt ≥ 10), de 8 a 64+ caracteres, sin reglas de composición, comprobadas contra filtraciones; se puede pegar.
+- [ ] Límite de intentos por cuenta e IP en *login*, 2FA y recuperación; bloqueo temporal, no permanente.
+- [ ] El mismo mensaje y tiempo exista o no la cuenta (*login*, registro, recuperación).
+- [ ] JWT (si hay): secreto largo desde el entorno, algoritmo fijado, caducidad de minutos y *refresh token* rotado.
+- [ ] Cerrar sesión invalida en el servidor; cambiar la contraseña cierra las demás sesiones.
+- [ ] Cookie de sesión `HttpOnly; Secure; SameSite=Lax`, regenerada al iniciar sesión.
+- [ ] Caducidad por inactividad y reautenticación para cambiar email, contraseña o borrar la cuenta.
+- [ ] *Token* de recuperación aleatorio, de un solo uso, con caducidad, guardado como *hash* y con el dominio de la configuración.
+- [ ] Email verificado antes de dar permisos; cambio de email confirmado y avisado en la dirección antigua.
+- [ ] 2FA (*passkeys* o TOTP) obligatorio para administradores y comprobado en el servidor en todas las rutas.
+- [ ] Registro solo para quien debe (invitación, dominio, SSO); el rol lo asigna el servidor.
+- [ ] Permisos comprobados en cada acción del servidor y en los datos, no solo en el *middleware* o la interfaz.
+- [ ] Sin contraseñas maestras ni cuentas de prueba en producción; suplantación registrada y visible.
+- [ ] Borrado de cuenta en la app, con reautenticación, que cierra sesiones y revoca *tokens*.
+
 ## Bases de datos y modelado
 Detalle en [bases-de-datos.md](bases-de-datos.md).
 
