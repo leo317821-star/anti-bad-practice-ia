@@ -74,6 +74,8 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 
 ## 🗄️ Datos y rendimiento (P)
 
+El modelado (esquema, restricciones, tipos, multiusuario, migraciones del ORM, concurrencia sobre filas, *seeds*) está en [bases-de-datos.md](bases-de-datos.md), P18–P33.
+
 | # | Antipatrón | Señal |
 |---|---|---|
 | P1 | **Consultas N+1** | Una consulta dentro de un bucle sobre resultados de otra |

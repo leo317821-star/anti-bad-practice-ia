@@ -18,6 +18,7 @@ Busca dos tipos de problemas:
   * Internacionalización: códigos U* de references/internacionalizacion.md.
   * Trabajar con agentes de IA (instrucciones, permisos, MCP, CI): códigos A*
     de references/agentes-ia.md.
+  * Bases de datos y modelado: códigos P18–P33 de references/bases-de-datos.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -44,7 +45,7 @@ FRONT_EXTS = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx",
               ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx"}
 CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
              ".swift", ".scala", ".sql", ".sh", ".bash", ".ps1",
-             ".yml", ".yaml", ".toml", ".ini", ".env", ".tf"}
+             ".yml", ".yaml", ".toml", ".ini", ".env", ".tf", ".prisma"}
 EXTS = FRONT_EXTS | CODE_EXTS
 EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage.rules", "database.rules.json",
                ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json",
@@ -2497,6 +2498,131 @@ def agents_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+HISTORIC = r"(?:invoice|factura|payment|pago|order|pedido|transaction|transaccion|ledger|audit|receipt|recibo|charge|cobro)"
+DB_CODE_RULES = [
+    ("P26", "alta", "El ORM cambia el esquema al arrancar (synchronize / sync alter/force)",
+     "Migraciones versionadas aplicadas en el despliegue; synchronize solo en local",
+     re.compile(r"\bsynchronize\s*:\s*true\b|\.sync\(\s*\{\s*(?:force|alter)\s*:\s*true")),
+    ("P26", "alta", "Migración que acepta perder datos",
+     "prisma migrate con una migración revisada; nunca --accept-data-loss contra datos reales",  # anti-slop: ignore
+     re.compile(r"--accept-data-loss|--force-reset")),  # anti-slop: ignore
+    ("P27", "media", "Stock, saldo o contador calculado en la aplicación (condición de carrera)",
+     "Operación atómica: UPDATE … SET stock = stock - 1 WHERE stock >= 1, { decrement: 1 }, F('stock') - 1",
+     re.compile(r"\b(stock|saldo|balance|inventory|inventario|quantity|cantidad|credits|creditos|plazas|seats|available)\s*:\s*"
+                r"\w+(?:\.\w+)*\.\1\s*[-+]\s*\w|\.(?:stock|saldo|balance|inventory|inventario|credits|creditos|plazas|seats)\s*[-+]=\s*\w", re.I)),
+    ("P32", "media", "La app se conecta como superusuario de la base de datos",
+     "Rol de la app con privilegios mínimos; otro para migraciones",
+     re.compile(r"\b(?:postgres(?:ql)?|mysql|mariadb|mssql|sqlserver)(?:\+\w+)?://(?:postgres|root|sa|admin)(?::|@)", re.I)),
+]
+
+
+def db_checks(texts: dict[str, str]) -> list[dict]:
+    """Bases de datos y modelado (P18–P33)."""
+    out = []
+    for path, text in texts.items():
+        name = os.path.basename(path)
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        is_seed = bool(re.search(r"(?:^|/)(?:seeds?|seeders?|fixtures)(?:/|\.)|seed\.\w+$", norm, re.I))
+        if ext in (JS_EXTS | {".py", ".mts", ".cts", ".rb", ".php", ".go", ".yml", ".yaml", ".toml", ".env", ".sh"}) \
+                or name in ("package.json", "Dockerfile", "docker-compose.yml"):
+            if not TEST_FILE.search(norm):
+                for n, line in enumerate(text.splitlines(), 1):
+                    if IGNORE_MARK in line:
+                        continue
+                    for rid, sev, msg, fix, pat in DB_CODE_RULES:
+                        m = pat.search(line)
+                        if m:
+                            out.append(finding(path, n, rid, sev, msg, fix, m.group(0)[:90]))
+                    if name == "package.json":
+                        m = re.search(r"\"(?:start|build|deploy|postinstall|prestart|release|vercel-build|migrate[\w:-]*)\"\s*:\s*\"[^\"]*(prisma\s+db\s+push)", line)
+                    else:
+                        m = re.search(r"prisma\s+db\s+push", line)
+                    if m and (name == "package.json" or "/.github/workflows/" in "/" + norm
+                              or name in ("Dockerfile", "Procfile") or ext == ".sh"):
+                        out.append(finding(path, n, "P26", "media", "prisma db push en un script de despliegue o CI",
+                                           "prisma migrate deploy con migraciones versionadas", m.group(0)))
+                    if is_seed:
+                        m = re.search(r"""(?i)\bpass(?:word|wd)?\w*\s*[:=]\s*(?:await\s+)?(?:\w+\.hash\w*\(\s*)?["'](?:admin|password|123456\w*|admin123|changeme|secret|qwerty|test1234|demo)\w*["']""", line)
+                        if m:
+                            out.append(finding(path, n, "P30", "alta", "Contraseña fija en los datos iniciales (seed)",
+                                               "Seeds solo en desarrollo; el administrador inicial con contraseña generada o invitación",
+                                               m.group(0)[:60]))
+        # SQL
+        if ext == ".sql":
+            for m in re.finditer(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"\[]?(\w+)[`\"\]]?\s*\((.*?)\)\s*(?:;|ENGINE|WITH|$)",
+                                 text, re.I | re.S):
+                table, body = m.group(1), m.group(2)
+                ln = line_of(text, m.start())
+                if table.lower() in ("user", "order", "group", "select", "table", "check", "key"):
+                    out.append(finding(path, ln, "P22", "baja", f"Tabla con nombre reservado: {table}",
+                                       "Nombres en plural (users, orders) o que no sean palabras reservadas", table))
+                fk_cols = re.findall(r"^\s*[`\"]?(\w+_id)[`\"]?\s+\w+", body, re.M | re.I)
+                for col in fk_cols:
+                    if not re.search(r"\b" + col + r"\b[^,\n]*\bREFERENCES\b|FOREIGN\s+KEY\s*\(\s*[`\"]?" + col, body, re.I) \
+                            and not re.search(r"ALTER\s+TABLE\s+[`\"]?" + table + r"[`\"]?[^;]*FOREIGN\s+KEY\s*\(\s*[`\"]?" + col, text, re.I):
+                        out.append(finding(path, ln, "P18", "media", f"{table}.{col} sin clave foránea",
+                                           "FOREIGN KEY … REFERENCES (con ON DELETE decidido)", col))
+                em = re.search(r"^\s*[`\"]?(e?mail|correo)[`\"]?\s+[^,\n]*", body, re.M | re.I)
+                if em and "UNIQUE" not in em.group(0).upper() and not re.search(
+                        r"UNIQUE\s*(?:KEY|INDEX)?\s*\w*\s*\(\s*[`\"]?(?:lower\()?" + em.group(1), text, re.I):
+                    out.append(finding(path, ln, "P18", "media", f"{table}.{em.group(1)} sin UNIQUE",
+                                       "UNIQUE (sobre el email normalizado)", em.group(0).strip()[:60]))
+                for cm in re.finditer(r"^\s*[`\"]?(\w*(?:price|precio|amount|importe|total|saldo|balance|cost|coste|fee|tarifa)\w*)[`\"]?\s+(FLOAT|DOUBLE|REAL)\b",
+                                      body, re.M | re.I):
+                    out.append(finding(path, ln, "P19", "alta", f"Dinero en coma flotante: {table}.{cm.group(1)} {cm.group(2)}",
+                                       "NUMERIC(12,2) o entero en céntimos", cm.group(0).strip()))
+                for cm in re.finditer(r"^\s*[`\"]?(\w*(?:fecha|date|_at|birth|nacimiento|created|updated)\w*)[`\"]?\s+(VARCHAR|TEXT|CHAR)\b",
+                                      body, re.M | re.I):
+                    out.append(finding(path, ln, "P19", "media", f"Fecha guardada como texto: {table}.{cm.group(1)}",
+                                       "DATE o TIMESTAMPTZ (en UTC)", cm.group(0).strip()))
+                if len(re.findall(r"\bJSONB?\b", body, re.I)) > 3:
+                    out.append(finding(path, ln, "P20", "baja", f"{table} con más de 3 columnas JSON",
+                                       "Columnas para lo que se consulta o restringe; JSON solo para lo variable"))
+                if re.search(HISTORIC, table, re.I) and re.search(r"ON\s+DELETE\s+CASCADE", body, re.I):
+                    out.append(finding(path, ln, "P23", "media", f"ON DELETE CASCADE en {table} (datos con valor contable o legal)",
+                                       "ON DELETE RESTRICT; anula o archiva en vez de borrar", "ON DELETE CASCADE"))
+        # Prisma
+        if ext == ".prisma":
+            m = re.search(r"relationMode\s*=\s*\"prisma\"", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "P18", "baja", "relationMode = \"prisma\": sin claves foráneas en la base de datos",
+                                   "Claves foráneas reales salvo que la base de datos no las admita"))
+            for mm in re.finditer(r"^model\s+(\w+)\s*\{(.*?)^\}", text, re.M | re.S):
+                model, body = mm.group(1), mm.group(2)
+                ln = line_of(text, mm.start())
+                for fm in re.finditer(r"^\s*(\w+Id)\s+(?:String|Int|BigInt)\b(?![^\n]*@id)", body, re.M):
+                    col = fm.group(1)
+                    if not re.search(r"fields\s*:\s*\[[^\]]*\b" + col + r"\b", body):
+                        out.append(finding(path, ln, "P18", "media", f"{model}.{col} sin relación (@relation)",
+                                           "Relación con @relation(fields: […], references: […]) para tener clave foránea", col))
+                em = re.search(r"^\s*(email|correo)\s+String\b[^\n]*", body, re.M | re.I)
+                if em and "@unique" not in em.group(0) and "@id" not in em.group(0) and \
+                        not re.search(r"@@unique\(\s*\[[^\]]*\b" + em.group(1), body):
+                    out.append(finding(path, ln, "P18", "media", f"{model}.{em.group(1)} sin @unique",
+                                       "@unique (y normalizar el email antes de guardar)", em.group(0).strip()))
+                if em and "@id" in em.group(0):
+                    out.append(finding(path, ln, "P25", "baja", f"{model}: el email es la clave primaria",
+                                       "Clave interna estable (BigInt o UUID v7) y el email con @unique", em.group(0).strip()))
+                for fm in re.finditer(r"^\s*(\w*(?:price|precio|amount|importe|total|saldo|balance|cost|coste|fee|tarifa)\w*)\s+Float\b", body, re.M | re.I):
+                    out.append(finding(path, ln, "P19", "alta", f"Dinero en Float: {model}.{fm.group(1)}",
+                                       "Decimal @db.Decimal(12, 2) o Int en céntimos", fm.group(0).strip()))
+                for fm in re.finditer(r"^\s*(\w*(?:At|Date|fecha|Fecha)\w*)\s+String\b", body, re.M):
+                    out.append(finding(path, ln, "P19", "media", f"Fecha guardada como texto: {model}.{fm.group(1)}",
+                                       "DateTime (UTC)", fm.group(0).strip()))
+                if len(re.findall(r"^\s*\w+\s+Json\b", body, re.M)) > 3:
+                    out.append(finding(path, ln, "P20", "baja", f"{model} con más de 3 campos Json",
+                                       "Columnas para lo que se consulta o restringe; JSON solo para lo variable"))
+                if re.search(HISTORIC, model, re.I) and re.search(r"onDelete\s*:\s*Cascade", body):
+                    out.append(finding(path, ln, "P23", "media", f"onDelete: Cascade en {model} (datos con valor contable o legal)",
+                                       "onDelete: Restrict; anula o archiva en vez de borrar", "onDelete: Cascade"))
+                if not re.search(r"^\s*createdAt\s+DateTime|^\s*created_at\s+DateTime|@default\(now\(\)\)", body, re.M) \
+                        and len(body.strip().splitlines()) > 3:
+                    out.append(finding(path, ln, "P22", "baja", f"{model} sin createdAt",
+                                       "createdAt DateTime @default(now()) y updatedAt DateTime @updatedAt"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2544,6 +2670,7 @@ def main() -> int:
     findings.extend(api_checks(texts))
     findings.extend(i18n_checks(texts))
     findings.extend(agents_checks(texts))
+    findings.extend(db_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

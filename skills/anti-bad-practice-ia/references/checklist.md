@@ -178,6 +178,24 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Bases de datos y modelado
+Detalle en [bases-de-datos.md](bases-de-datos.md).
+
+- [ ] Claves foráneas en cada relación, `NOT NULL` por defecto, `UNIQUE` en lo único (email normalizado) y `CHECK` en rangos y estados.
+- [ ] Tipos correctos: dinero en `NUMERIC` o céntimos, fechas en `DATE`/`TIMESTAMPTZ`, `BIGINT` o UUID para identificadores.
+- [ ] Columnas para lo que se consulta o restringe; JSON solo para lo variable y validado.
+- [ ] Lo histórico (precio y dirección del pedido) copiado a propósito; lo derivado, calculado o mantenido en la misma transacción.
+- [ ] Una convención de nombres, sin palabras reservadas, y `created_at`/`updated_at` en cada tabla.
+- [ ] Facturas, pagos y pedidos sin borrado físico ni `CASCADE`; borrado lógico con índices parciales donde se use.
+- [ ] `tenant_id`/`owner_id` en todas las tablas con datos de cliente; RLS activada y probada si la base de datos se expone.
+- [ ] Identificadores públicos no enumerables; email y NIF como `UNIQUE`, no como clave primaria.
+- [ ] Migraciones versionadas y revisadas; sin `synchronize`, `sync({ alter })` ni `db push` en producción; *drift* comprobado en CI.
+- [ ] Stock, saldos y plazas con operaciones atómicas o `SELECT … FOR UPDATE`.
+- [ ] `statement_timeout`, transacciones cortas y *pooler* en *serverless*.
+- [ ] *Seeds* solo para desarrollo, sin contraseñas fijas; datos anonimizados fuera de producción; base de datos efímera en los tests.
+- [ ] Contraseñas con Argon2id o bcrypt, *tokens* como *hash*, lo muy sensible cifrado, retención y borrado definidos.
+- [ ] La app con un rol de privilegios mínimos (otro para migrar); base de datos en red privada con TLS.
+
 ## Trabajar con agentes de IA
 Detalle en [agentes-ia.md](agentes-ia.md).
 
