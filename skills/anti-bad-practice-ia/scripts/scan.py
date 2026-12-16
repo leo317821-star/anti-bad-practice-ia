@@ -15,6 +15,7 @@ Busca dos tipos de problemas:
   * Integraciones de terceros (pagos, webhooks, OAuth, email, APIs): códigos K*
     de references/integraciones.md.
   * Diseño de APIs: códigos J* de references/diseno-apis.md.
+  * Internacionalización: códigos U* de references/internacionalizacion.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2288,6 +2289,88 @@ def api_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+I18N_LIB = re.compile(r"""["'](?:i18next|react-i18next|next-i18next|react-intl|next-intl|vue-i18n|@lingui/[\w-]+|svelte-i18n|"""
+                      r"""@inlang/paraglide[\w/-]*|@formatjs/[\w-]+|rosetta|typesafe-i18n|@nuxtjs/i18n|i18n-js|"""
+                      r"""ngx-translate[\w/-]*|@angular/localize)["']|\bfrom\s+(?:django\.utils\.translation|flask_babel|babel)\b|"""
+                      r"""\bgettext\(""")
+I18N_RULES = [
+    ("U2", "media", "Frase construida concatenando una traducción",
+     "Una frase completa por clave con variables: t(\"clave\", { nombre })",
+     re.compile(r"""\b(?:t|i18n\.t|\$t|_|gettext|intl\.formatMessage)\(\s*["'][\w.:-]+["'][^)]*\)\s*\+\s*(?!\s*["']\s*["'])|"""
+                r"""["'`][^"'`\n]{2,}["'`]\s*\+\s*(?:t|i18n\.t|\$t|gettext)\(\s*["']""")),
+    ("U3", "media", "Plural hecho a mano (=== 1 ? … : …)",
+     "ICU MessageFormat ({n, plural, one {…} other {…}}) o Intl.PluralRules",
+     re.compile(r"""(?:===?|!==?)\s*1\s*\?\s*["'`][^"'`\n]*["'`]\s*:\s*["'`][^"'`\n]*["'`]|"""
+                r"""\+\s*\(\s*\w+(?:\.\w+)*\s*(?:===?|!==?|>)\s*1\s*\?\s*["'`]s?["'`]\s*:\s*["'`]s?["'`]\s*\)""")),
+    ("U6", "media", "Símbolo de moneda concatenado a mano",
+     "Intl.NumberFormat(locale, { style: \"currency\", currency })",
+     re.compile(r"""["'`]\s*[$€£¥]\s*["'`]\s*\+\s*\w|\+\s*["'`]\s*(?:€|EUR|USD|£)\s*["'`]|"""
+                r"""["'`][$€£]\$\{|\$\{[^}]*toFixed\(\d\)\}\s*(?:€|EUR)|toFixed\(2\)\s*\+\s*["'`]\s*[€$£]""")),
+    ("U6", "baja", "toLocaleString/DateString sin idioma (cambia entre servidor y navegador)",
+     "Pasa el idioma (y la zona horaria) explícitos, o usa Intl.*Format",
+     re.compile(r"""\.toLocale(?:Date|Time)?String\(\s*\)""")),
+    ("U7", "baja", "Fecha formateada a mano (getMonth() + 1)",  # anti-slop: ignore
+     "Intl.DateTimeFormat(locale, { dateStyle, timeZone })",
+     re.compile(r"""getMonth\(\)\s*\+\s*1""")),  # anti-slop: ignore
+    ("U8", "media", "Nombre validado solo con letras sin acentos ([A-Za-z])",
+     "No restrinjas los caracteres de los nombres (José, Øystein, 李)",
+     re.compile(r"""(?i:name|nombre|apellido|first|last)\w*["']?\s*[:=,(][^\n]*(?:/\^?\[(?:a-zA-Z|A-Za-z)[\s\\s ']*\]|"""
+                r"""pattern\s*=\s*["']\^?\[(?:a-zA-Z|A-Za-z))|pattern\s*=\s*["']\^?\[(?:a-zA-Z|A-Za-z)[ \\s]*\]\+?\$?["'][^>]*(?i:name|nombre)""")),
+    ("U9", "baja", "Ordenación de texto con < o > (no respeta el idioma)",
+     "a.localeCompare(b, locale) o Intl.Collator",
+     re.compile(r"""\.sort\(\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*=>\s*\(?\s*\1\.\w*(?:name|nombre|title|titulo|label)\w*\s*[<>]""", re.I)),
+    ("U10", "media", "Juego de caracteres utf8 de MySQL (no admite emojis)",
+     "utf8mb4 con su collation (utf8mb4_0900_ai_ci o utf8mb4_unicode_ci)",
+     re.compile(r"""(?i:(?:CHARSET|CHARACTER SET)\s*=?\s*["']?utf8|charset\s*[:=]\s*["']utf8)(?!mb4)(?![\w-])""")),
+    ("U10", "baja", "Texto recortado con slice/substring (parte emojis y letras compuestas)",
+     "Intl.Segmenter para recortar por grafemas, o text-overflow: ellipsis",
+     re.compile(r"""\.(?:slice|substring|substr)\(\s*0\s*,\s*\d+\s*\)\s*\+\s*["'`](?:\.\.\.|…)""")),
+    ("U13", "baja", "Banderas para elegir idioma",
+     "El nombre de cada idioma en su idioma («Español», «Deutsch»); banderas solo para países",
+     re.compile(r"""(?i:lang|locale|idioma|language)[^\n]*[\U0001F1E6-\U0001F1FF]{2}|[\U0001F1E6-\U0001F1FF]{2}[^\n]*(?i:lang|locale|idioma|language)""")),
+]
+RTL_LANGS = re.compile(r"""<html\b[^>]*\blang\s*=\s*["']?(ar|he|fa|ur|yi|ps|sd|ckb|dv)\b""", re.I)
+
+
+def i18n_checks(texts: dict[str, str]) -> list[dict]:
+    """Internacionalización (U*)."""
+    out = []
+    code = {p: t for p, t in texts.items()
+            if os.path.splitext(p)[1].lower() in (JS_EXTS | {".py", ".mts", ".cts", ".rb", ".php", ".go", ".sql",
+                                                             ".html", ".htm", ".vue", ".svelte", ".astro"})
+            and not TEST_FILE.search(p.replace("\\", "/"))}
+    for path, text in code.items():
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in I18N_RULES:
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+        m = RTL_LANGS.search(text)
+        if m and not re.search(r"""\bdir\s*=\s*["']?(?:rtl|auto)|\bdir\s*=\s*\{""", m.group(0) + text[m.end():m.end() + 200], re.I):
+            out.append(finding(path, line_of(text, m.start()), "U11", "media",
+                               f"Página en un idioma de derecha a izquierda ({m.group(1)}) sin dir=\"rtl\"",
+                               "dir=\"rtl\" en <html> y propiedades CSS lógicas", m.group(0)))
+    # U1: textos literales en JSX en un proyecto que ya traduce
+    joined = "\n".join(code.values())
+    if I18N_LIB.search(joined):
+        for path, text in code.items():
+            if os.path.splitext(path)[1].lower() not in {".jsx", ".tsx", ".vue", ".svelte", ".astro"}:
+                continue
+            hits = [(n, m.group(1)) for n, line in enumerate(text.splitlines(), 1) if IGNORE_MARK not in line
+                    for m in [re.search(r""">\s*([A-ZÁÉÍÓÚÑ¿¡][\wáéíóúñü¿¡?!.,' -]{3,}[\w?!.])\s*</""", line)] if m
+                    and len(m.group(1).split()) >= 2]
+            hits += [(n, m.group(0)) for n, line in enumerate(text.splitlines(), 1) if IGNORE_MARK not in line
+                     for m in [re.search(r"""\b(?:placeholder|title|aria-label|alt|label)\s*=\s*["'][A-ZÁÉÍÓÚÑ¿¡][^"'{}]{3,}["']""", line)] if m]
+            if hits:
+                n, txt = hits[0]
+                out.append(finding(path, n, "U1", "baja",
+                                   f"{len(hits)} texto(s) sin traducir en un proyecto que usa i18n",
+                                   "Mueve los textos a los archivos de traducción (t(\"clave\"))", txt[:60]))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2333,6 +2416,7 @@ def main() -> int:
     findings.extend(deploy_checks(texts))
     findings.extend(integ_checks(texts))
     findings.extend(api_checks(texts))
+    findings.extend(i18n_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

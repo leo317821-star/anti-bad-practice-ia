@@ -44,7 +44,7 @@ Por qué pasa: con un prompt vago, el modelo usa el diseño estadísticamente m�
 | E11 | **Espaciado uniforme**: la misma distancia entre todo, así que nada se agrupa | El label igual de lejos de su campo que del campo anterior |
 | E12 | **Formularios en varias columnas** con campos de ancho arbitrario y labels dentro del campo | `grid-cols-2` en formularios, el placeholder hace de label |
 | E13 | **Tablas de datos hechas con divs o tarjetas** | `div` en rejilla para datos tabulares; en móvil la tabla desborda la página |
-| E14 | **Sin pensar en otros idiomas**: textos que no caben al traducir, `left`/`right` fijos, texto dentro de imágenes | Botones de ancho fijo, `margin-left` en vez de `margin-inline-start` |
+| E14 | **Sin pensar en otros idiomas** (más en [internacionalizacion.md](internacionalizacion.md), U1–U16): textos que no caben al traducir, `left`/`right` fijos, texto dentro de imágenes | Botones de ancho fijo, `margin-left` en vez de `margin-inline-start` |
 
 ## ⚙️ Funcionales (los más graves)
 

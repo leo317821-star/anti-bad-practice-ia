@@ -178,6 +178,24 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Internacionalización
+Detalle en [internacionalizacion.md](internacionalizacion.md).
+
+- [ ] Si hay traducción: ningún texto visible escrito en el código (también errores de validación y de la API).
+- [ ] Frases completas por clave con variables con nombre; nada de concatenar trozos traducidos.
+- [ ] Plurales y género con ICU MessageFormat o `Intl.PluralRules`, no con `=== 1 ?`.
+- [ ] Claves por significado, con contexto para el traductor; idioma de respaldo y comprobación de claves en CI.
+- [ ] Números y monedas con `Intl.NumberFormat`; fechas con `Intl.DateTimeFormat` y zona horaria; idioma siempre explícito.
+- [ ] Nombres sin restringir caracteres; direcciones según el país; teléfonos en E.164.
+- [ ] Ordenación con `Intl.Collator`/`localeCompare`; búsqueda sin acentos ni mayúsculas.
+- [ ] UTF-8 en todo (`utf8mb4`), recortes por grafemas, CSV que se abren bien en Excel.
+- [ ] `dir="rtl"` en idiomas de derecha a izquierda, propiedades CSS lógicas e iconos direccionales invertidos.
+- [ ] Fuentes con los alfabetos publicados; sin `uppercase` ni `letter-spacing` en escrituras que no lo usan.
+- [ ] Selector de idioma visible con el nombre de cada idioma (sin banderas); elección recordada; sin redirección forzada.
+- [ ] El idioma en la URL y enlaces con el *helper* de rutas.
+- [ ] Emails, notificaciones y documentos en el idioma y la zona horaria de cada usuario.
+- [ ] Pseudolocalización y pruebas visuales con un idioma largo y uno RTL.
+
 ## Diseño de APIs
 Detalle en [diseno-apis.md](diseno-apis.md).
 
