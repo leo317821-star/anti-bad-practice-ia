@@ -178,6 +178,26 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Documentación
+Detalle en [documentacion.md](documentacion.md).
+
+- [ ] README con lo que necesita quien llega (qué es, instalar, ejecutar, probar, configurar); sin insignias decorativas, emojis ni secciones vacías.
+- [ ] Instrucciones probadas en limpio; comandos que existen en `package.json`/`Makefile`; `.env.example` completo.
+- [ ] Sin adjetivos sin medir; cifras con cómo se midieron y el estado real del proyecto.
+- [ ] Una fuente por tema; sin `SUMMARY.md`, `IMPLEMENTATION_NOTES.md` ni informes del agente en el repositorio.
+- [ ] *Docstrings* solo donde aportan, sin repetir la firma ni los tipos.
+- [ ] Comentarios y *docstrings* coherentes con el código (linter de documentación en CI).
+- [ ] Comentarios con el porqué, sin historial de cambios ni «as requested».
+- [ ] Sin emojis ni banners en comentarios y logs.
+- [ ] Documentación de API generada del contrato o del código.
+- [ ] Ejemplos de código ejecutables y comprobados en la CI.
+- [ ] Diagramas del sistema real o ninguno.
+- [ ] Decisiones importantes en ADR cortos.
+- [ ] Commits con asunto claro y el porqué; un cambio lógico por commit.
+- [ ] *Changelog* generado del historial, con los cambios que rompen destacados.
+- [ ] Licencia coherente en `LICENSE` y `package.json`; guía de contribución con los pasos reales.
+- [ ] Documentación actualizada en el mismo PR que el código; enlaces rotos comprobados en CI.
+
 ## Apps móviles
 Detalle en [apps-moviles.md](apps-moviles.md).
 

@@ -25,6 +25,8 @@ Busca dos tipos de problemas:
   * Privacidad técnica (minimización, URLs, analítica, session replay, retención): códigos L16–L31 de
     references/privacidad-tecnica.md.
   * Apps móviles (React Native, Expo, Flutter, nativas): códigos Z* de references/apps-moviles.md.
+  * Documentación generada por IA (README, comentarios, docstrings, licencias): códigos M9–M24 de
+    references/documentacion.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -57,7 +59,9 @@ EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage
                ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json",
                "robots.txt", "sitemap.xml", "_redirects", "tsconfig.json", "jsconfig.json",
                ".gitignore", ".dockerignore", "renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json",
-               "app.json", "eas.json", "AndroidManifest.xml", "network_security_config.xml", "Info.plist"}
+               "app.json", "eas.json", "AndroidManifest.xml", "network_security_config.xml", "Info.plist",
+               "README.md", "readme.md", "README", "LICENSE", "LICENSE.md", "LICENSE.txt", "CONTRIBUTING.md"}
+DOC_FILES = {"readme.md", "readme", "license", "license.md", "license.txt", "contributing.md"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
              "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
@@ -524,6 +528,8 @@ def scan_file(path: str) -> tuple[list[dict], str]:
         return [], ""
     if is_agent_file(path) and os.path.splitext(path)[1].lower() in {".md", ".mdc", ""}:
         return [], text  # texto para el agente: solo las comprobaciones A*
+    if os.path.basename(path).lower() in DOC_FILES:
+        return [], text  # documentación: solo las comprobaciones M9–M24
     out = []
     lines = text.splitlines()
     front = is_front(path)
@@ -2467,7 +2473,7 @@ def agents_checks(texts: dict[str, str]) -> list[dict]:
                                "permissions.deny: [\"Read(.env*)\", \"Read(**/.env*)\"] y las carpetas de credenciales"))
     # A4: saltarse los permisos en scripts y CI
     for p, t in texts.items():
-        if is_agent_file(p) and p.endswith((".md", ".mdc")):
+        if p.lower().endswith((".md", ".mdc")) or os.path.basename(p).lower() in DOC_FILES:
             continue
         for n, line in enumerate(t.splitlines(), 1):
             m = AGENT_CLI_FLAGS.search(line)
@@ -3101,6 +3107,184 @@ def mobile_checks(texts: dict[str, str], roots: list[str]) -> list[dict]:
     return out
 
 
+EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐✅❌⚠]")
+MARKETING = re.compile(r"(?i)\b(?:blazingly fast|lightning[- ]fast|production[- ]ready|enterprise[- ]grade|battle[- ]tested|highly scalable|"
+                       r"bulletproof|state[- ]of[- ]the[- ]art|cutting[- ]edge|seamless(?:ly)?|robust|world[- ]class|next[- ]gen(?:eration)?|"
+                       r"listo para producci[oó]n|ultrarr[aá]pid[oa]|altamente escalable|de nivel empresarial|a prueba de balas|de [uú]ltima generaci[oó]n)\b")
+AGENT_REPORT = re.compile(r"^[A-Z0-9_-]*(?:SUMMARY|IMPLEMENTATION|FIXES|FIX_REPORT|CHANGES_MADE|COMPLETION|PROGRESS|IMPROVEMENTS|FINAL_REPORT|"
+                          r"REFACTOR(?:ING)?_\w+|RESUMEN|CAMBIOS_REALIZADOS|INFORME)[A-Z0-9_-]*\.md$")
+NPM_BUILTIN = {"install", "i", "ci", "add", "remove", "rm", "uninstall", "dlx", "exec", "create", "init", "x", "up", "upgrade",
+               "update", "link", "publish", "audit", "outdated", "why", "list", "ls", "run", "global", "config", "set", "info", "dedupe"}
+YARN_SCRIPTISH = {"dev", "build", "test", "start", "lint", "format", "typecheck", "preview", "setup", "seed", "migrate", "deploy"}
+DOC_STOP = {"the", "a", "an", "this", "function", "method", "returns", "return", "given", "for", "of", "el", "la", "los", "las",
+            "de", "del", "un", "una", "función", "funcion", "devuelve", "obtiene", "and", "y", "to", "by", "con", "with"}
+PY_DOCSTRING_LINE = re.compile(r"[rRuU]?(\"{3}|'{3})(.+?)\1")
+
+
+def _words(x: str) -> set:
+    x = re.sub(r"([a-z])([A-Z])", r"\1 \2", x)
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in re.findall(r"[a-záéíóúñ]+", x.lower())}
+
+
+def docs_checks(texts: dict[str, str], roots: list[str]) -> list[dict]:
+    """Documentación generada por IA (M9–M24)."""
+    out = []
+    pkgs = {}
+    for path, text in texts.items():
+        if os.path.basename(path) == "package.json":
+            try:
+                pkgs[os.path.dirname(os.path.abspath(path))] = json.loads(text)
+            except ValueError:
+                pkgs[os.path.dirname(os.path.abspath(path))] = {}  # package.json inválido: sin scripts ni licencia que comparar
+    for path, text in texts.items():
+        name = os.path.basename(path)
+        low = name.lower()
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        folder = os.path.dirname(os.path.abspath(path))
+        if low in ("readme.md", "readme"):
+            lines = text.splitlines()
+            badges = len(re.findall(r"!\[[^\]]*\]\(https?://(?:img\.shields\.io|badge\.fury\.io|badgen\.net|codecov\.io|coveralls\.io|github\.com/[^)\s]*/badge)", text))
+            if badges > 6:
+                out.append(finding(path, 1, "M9", "baja", f"README con {badges} insignias",
+                                   "Solo las insignias conectadas a algo real (CI, versión publicada)"))
+            in_code, heads = False, []
+            for i, l in enumerate(lines):
+                if l.lstrip().startswith("```"):
+                    in_code = not in_code
+                elif not in_code and re.match(r"#{1,4}\s", l):
+                    heads.append(i)
+            emo = sum(1 for i in heads if EMOJI.search(lines[i]))
+            if emo >= 4:
+                out.append(finding(path, heads[0] + 1, "M9", "baja", f"README con emojis en {emo} títulos",
+                                   "Títulos sobrios; lo que necesita quien llega: qué es, cómo instalar, ejecutar, probar y configurar"))
+            for k, i in enumerate(heads):
+                end = heads[k + 1] if k + 1 < len(heads) else len(lines)
+                level = len(lines[i]) - len(lines[i].lstrip("#"))
+                nxt_level = (len(lines[end]) - len(lines[end].lstrip("#"))) if end < len(lines) else 0
+                body = "\n".join(lines[i + 1:end]).strip()
+                if (not body and end < len(lines) and nxt_level <= level) or \
+                        re.fullmatch(r"(?i)(?:tbd|todo|coming soon|pr[oó]ximamente|por hacer|wip|\.\.\.|-)\.?", body):
+                    out.append(finding(path, i + 1, "M9", "media", f"Sección vacía: {lines[i].strip()[:50]}",
+                                       "Quítala hasta que tenga contenido real", lines[i].strip()))
+            pkg = pkgs.get(folder) or pkgs.get(os.path.dirname(folder))
+            if pkg is not None:
+                scripts = set((pkg.get("scripts") or {}).keys())
+                seen = set()
+                for i, l in enumerate(lines):
+                    for m in re.finditer(r"\b(npm run|yarn run|pnpm run|bun run|yarn|pnpm)\s+([\w:.-]+)", l):
+                        tool, sc = m.group(1), m.group(2)
+                        if sc in NPM_BUILTIN or sc in scripts or sc in seen or sc.startswith("-") or "@" in sc:
+                            continue
+                        if tool in ("yarn", "pnpm") and sc not in YARN_SCRIPTISH:
+                            continue
+                        seen.add(sc)
+                        out.append(finding(path, i + 1, "M10", "media", f"El README manda ejecutar «{m.group(0)}», que no está en package.json",
+                                           "Copia los comandos de package.json y prueba las instrucciones en limpio", m.group(0)))
+            for i, l in enumerate(lines):
+                m = MARKETING.search(l)
+                if m:
+                    out.append(finding(path, i + 1, "M11", "baja", f"Afirmación sin medir: «{m.group(0)}»",
+                                       "Hechos comprobables (cifras y cómo se midieron) o el estado real", m.group(0)))
+                    break
+            continue
+        if low.startswith("license"):
+            pkg = pkgs.get(folder) or {}
+            lic = pkg.get("license") if isinstance(pkg.get("license"), str) else None
+            kinds = [("AGPL", r"GNU AFFERO"), ("LGPL", r"GNU LESSER"), ("GPL", r"GNU GENERAL PUBLIC LICENSE"),
+                     ("MIT", r"\bMIT License\b|Permission is hereby granted, free of charge"), ("Apache", r"Apache License"),
+                     ("ISC", r"\bISC License\b"), ("MPL", r"Mozilla Public License"), ("Unlicense", r"unencumbered software"),
+                     ("BSD", r"Redistribution and use in source and binary forms")]
+            found = next((k for k, rx in kinds if re.search(rx, text[:3000])), None)
+            if lic and found and not lic.upper().replace("-", "").startswith(found.upper()):
+                out.append(finding(path, 1, "M23", "media", f"LICENSE ({found}) no coincide con package.json ({lic})",
+                                   "Una licencia elegida a propósito y la misma en todos los sitios"))
+            continue
+        js = ext in (JS_EXTS | {".mts", ".cts"})
+        py = ext == ".py"
+        if not (js or py) or "node_modules" in norm or TEST_FILE.search(norm):
+            continue
+        lines = text.splitlines()
+        emoji_lines = []
+        jsdoc_types = 0
+        for i, line in enumerate(lines):
+            if IGNORE_MARK in line:
+                continue
+            n = i + 1
+            st = line.strip()
+            m = re.search(r"(?:^|\s)(?://|#)\s*(?:(?:updated|changed|modified|refactored|switched|migrated|cambiad[oa]|actualizad[oa]|modificad[oa])\s+(?:to|from|para|de|a)\b|"
+                          r"previously\b|antes (?:era|usaba|estaba)|now (?:uses|using|we)\b|fixed (?:the )?(?:bug|issue|error)|this was broken|"
+                          r"new (?:implementation|version|logic)\b|old (?:code|implementation|version)\b|(?:per|as per) (?:your|the user'?s?) (?:request|instructions))", line, re.I)
+            if m and not st.startswith(("#!", "# -*-")):
+                out.append(finding(path, n, "M15", "baja", "Comentario que cuenta el historial del cambio, no el porqué",
+                                   "El historial va en git; el comentario explica por qué el código es así ahora", st[:90]))
+            if EMOJI.search(line) and (st[:2] in ("//", "/*") or st.startswith("#") or st.startswith("*")
+                                       or re.search(r"\b(?:console\.\w+|print|logger\.\w+|logging\.\w+)\(", line)):
+                emoji_lines.append(n)
+            if ext in (".ts", ".tsx", ".mts", ".cts") and re.search(r"^\s*\*\s*@(?:param|returns?)\s*\{", line):
+                jsdoc_types += 1
+            if js and st.startswith("/**"):
+                block, j = [], i
+                while j < len(lines) and j < i + 40:
+                    block.append(lines[j])
+                    if "*/" in lines[j]:
+                        break
+                    j += 1
+                params = [re.sub(r"[\]=].*", "", p).lstrip("[").split(".")[0]
+                          for p in re.findall(r"@param\s+(?:\{[^}]*\}\s*)?(\[?[\w.$]+)", "\n".join(block))]
+                sig = "\n".join(lines[j + 1:j + 3])
+                ms = re.search(r"(?:function\s*\*?\s*[\w$]*|[\w$]+\s*[:=]\s*(?:async\s*)?(?:function\s*)?|^\s*(?:export\s+)?(?:async\s+)?[\w$]+)\s*\(([^)]*)\)", sig, re.M)
+                if params and ms and "{" not in ms.group(1) and "..." not in ms.group(1):
+                    names = set(re.findall(r"([A-Za-z_$][\w$]*)\s*(?:[?:=,]|$)", ms.group(1).strip()))
+                    for pname in params:
+                        if pname and pname not in names:
+                            out.append(finding(path, n, "M14", "media", f"JSDoc documenta «{pname}», que no está en la firma",
+                                               "Actualiza o borra el comentario; eslint-plugin-jsdoc (check-param-names) lo vigila", pname))
+            if py:
+                m = re.match(r"\s*(?:async\s+)?def\s+(\w+)\s*\(([^)]*)\)", line)
+                if m and i + 1 < len(lines):
+                    md = PY_DOCSTRING_LINE.fullmatch(lines[i + 1].strip())
+                    if md:
+                        dw = _words(md.group(2)) - DOC_STOP
+                        nw = _words(m.group(1).replace("_", " "))
+                        if dw and dw <= nw | {"get", "set"}:
+                            out.append(finding(path, n + 1, "M13", "baja", f"Docstring que solo repite el nombre de {m.group(1)}()",
+                                               "Documenta lo que la firma no dice (unidades, errores, efectos) o quítalo", lines[i + 1].strip()[:80]))
+                    params_src = m.group(2)
+                    if "*" not in params_src:
+                        sig_params = set(re.findall(r"(\w+)\s*(?:[:=,]|$)", params_src.strip())) | {"self", "cls"}
+                        first = lines[i + 1].strip() if i + 1 < len(lines) else ""
+                        q = first[:3] if first[:3] in ('"' * 3, "'" * 3) else (first[1:4] if first[1:4] in ('"' * 3, "'" * 3) else "")
+                        body = ""
+                        if q and first.count(q) < 2:
+                            for k in range(i + 2, min(i + 60, len(lines))):
+                                if q in lines[k]:
+                                    body = "\n".join(lines[i + 1:k + 1])
+                                    break
+                        ma = re.search(r"\n\s*(?:Args|Arguments|Parameters|Parámetros)\s*:\s*\n(.*?)(?:\n\s*\n|\n\s*(?:Returns|Raises|Yields|Examples?)\s*:|\"\"\"|''')", body, re.S)
+                        if ma:
+                            for pm in re.finditer(r"^\s{2,}(\w+)\s*(?:\([^)]*\))?\s*:", ma.group(1), re.M):
+                                if pm.group(1) not in sig_params:
+                                    out.append(finding(path, n, "M14", "media", f"El docstring documenta «{pm.group(1)}», que no está en la firma",
+                                                       "Actualiza o borra el docstring; ruff (D417) o darglint lo vigilan", pm.group(1)))
+        if len(emoji_lines) >= 3:
+            out.append(finding(path, emoji_lines[0], "M16", "baja", f"Emojis en {len(emoji_lines)} comentarios o logs",
+                               "Comentarios y logs sobrios (logs estructurados, sin emojis)"))
+        if jsdoc_types >= 3:
+            out.append(finding(path, 1, "M13", "baja", f"JSDoc repite tipos que TypeScript ya declara ({jsdoc_types} veces)",
+                               "Con TypeScript, @param sin {tipo}: documenta solo lo que el tipo no dice"))
+    for root_path in roots:
+        if os.path.isfile(root_path):
+            continue
+        for root, dirs, files in os.walk(root_path):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for f in files:
+                if AGENT_REPORT.match(f):
+                    out.append(finding(os.path.join(root, f), 0, "M12", "media", f"Informe de una sesión del agente en el repositorio ({f})",
+                                       "El resumen va en la descripción del PR o en el commit; borra el archivo", f))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -3154,6 +3338,7 @@ def main() -> int:
     findings.extend(realtime_checks(texts))
     findings.extend(privacy_checks(texts))
     findings.extend(mobile_checks(texts, args.paths))
+    findings.extend(docs_checks(texts, args.paths))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
