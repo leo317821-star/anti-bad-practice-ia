@@ -178,6 +178,24 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Integraciones de terceros
+Detalle en [integraciones.md](integraciones.md).
+
+- [ ] Cada *webhook* verifica la firma con el SDK del proveedor sobre el cuerpo sin procesar; sin firma, `400`.
+- [ ] *Webhooks* idempotentes (`event.id` guardado), con respuesta `2xx` rápida, proceso en cola y sin depender del orden.
+- [ ] El pago se confirma por el *webhook* o una consulta del servidor, nunca por la redirección a `/success`.
+- [ ] El precio lo fija el servidor; cada cobro o reembolso lleva clave de idempotencia; se gestionan 3-D Secure, reembolsos y disputas.
+- [ ] OAuth con librería, `state` ligado a la sesión, PKCE y `redirect_uri` exactos; `next` solo a rutas internas.
+- [ ] Los `id_token` se verifican (firma, `aud`, `iss`, `exp`); el usuario se identifica por proveedor + `sub`; cuentas unidas solo con email verificado.
+- [ ] Permisos mínimos con los proveedores; *tokens* de terceros cifrados y con gestión de caducidad y revocación.
+- [ ] Email con proveedor transaccional, SPF, DKIM y DMARC; destinatario decidido por el servidor; plantillas que escapan; límite de envíos.
+- [ ] Emails en cola; enlaces y códigos de un solo uso que caducan; rebotes y quejas gestionados; baja en un clic en lo comercial.
+- [ ] Ninguna descarga de URLs del usuario sin lista permitida o bloqueo de IP internas (SSRF).
+- [ ] *Timeouts*, reintentos con espera creciente, respeto de `429`/`Retry-After` y degradación ante caídas del proveedor.
+- [ ] Versión de la API fijada; respuestas validadas; claves restringidas, una por entorno y rotables.
+- [ ] Un adaptador por proveedor; los tests usan el modo de prueba o un simulado, nunca la cuenta real.
+- [ ] Subidas con ruta decidida por el servidor, límite de tamaño y tipo, y servidas desde otro dominio.
+
 ## Despliegue y CI/CD
 Detalle en [despliegue-ci.md](despliegue-ci.md).
 

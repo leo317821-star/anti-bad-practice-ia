@@ -12,6 +12,8 @@ Busca dos tipos de problemas:
   * Errores y observabilidad en producción: códigos O* de
     references/errores-observabilidad.md.
   * Despliegue y CI/CD: códigos H* de references/despliegue-ci.md.
+  * Integraciones de terceros (pagos, webhooks, OAuth, email, APIs): códigos K*
+    de references/integraciones.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2089,6 +2091,105 @@ def deploy_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+REQ_SRC = r"(?:req\.(?:body|query|params)|request\.(?:args|form|json|GET|POST|query_params)|body|searchParams\.get\(|formData\.get\(|params|input|data)"
+PAY_EVENTS = re.compile(r"checkout\.session\.completed|payment_intent\.succeeded|invoice\.paid|invoice\.payment_succeeded|"
+                        r"charge\.succeeded|customer\.subscription\.(?:created|updated|deleted)|order\.paid|PAYMENT\.CAPTURE\.COMPLETED")
+INTEG_RULES = [
+    ("K1", "media", "Firma comparada con === (no es de tiempo constante)",
+     "crypto.timingSafeEqual / hmac.compare_digest",
+     re.compile(r"\b\w*(?:signature|firma|digest|hmac)\w*\s*(?:===|!==|==|!=)\s*[\w\"'`]|"
+                r"(?:===|!==|==|!=)\s*\w*(?:signature|firma)\w*\b(?!\s*\()", re.I)),
+    ("K3", "alta", "Importe o precio tomado de la petición",
+     "El servidor fija el precio (price_id guardado en el servidor); el cliente solo dice qué y cuántos",
+     re.compile(r"\b(?:unit_amount|amount|price|precio|importe)\s*[:=]\s*(?:Number\(|parseInt\(|parseFloat\(|int\(|float\()?\s*"
+                r"(?:req\.(?:body|query)|request\.(?:json|form|args)|body|input)\.?\[?[\"']?\w*(?:amount|price|precio|importe|total)",
+                re.I)),
+    ("K5", "media", "Redirección abierta: el destino sale de la petición",
+     "Solo rutas internas (empieza por / y no por //) o una lista permitida",
+     re.compile(r"(?:res\.redirect|redirect|NextResponse\.redirect|RedirectResponse|window\.location(?:\.href)?\s*=|location\.assign)\s*\(?\s*"
+                r"(?:new URL\(\s*)?(?:req\.query|request\.args(?:\.get)?|request\.query_params|searchParams\.get|params|query)"
+                r"[.\[(]\s*[\"']?(?:next|redirect\w*|return\w*|url|callback\w*|continue|dest\w*|goto|to)\b", re.I)),
+    ("K6", "alta", "Token decodificado sin verificar la firma",
+     "Verifica firma (JWKS), aud, iss y exp; usa la librería del proveedor",
+     re.compile(r"verify_signature[\"']?\s*:\s*False|verify\s*=\s*False\s*\)|algorithms\s*=\s*\[\s*[\"']none[\"']|"
+                r"\bjwt\.decode\(\s*(?:\w*(?:id_?token|idToken|token|credential)\w*)\s*(?:,\s*\{\s*complete|\))", re.I)),
+    ("K6", "media", "Unión de cuentas por email peligrosa activada",
+     "Une cuentas solo con email verificado y confirmación del usuario",
+     re.compile(r"allowDangerousEmailAccountLinking\s*:\s*true")),
+    ("K9", "media", "El destinatario del email sale de la petición",
+     "El destinatario lo decide el servidor; límite de envíos por usuario e IP",
+     re.compile(r"\bto\s*:\s*(?:req\.body|body|data|input|formData\.get\()\.?\w*|"
+                r"\b(?:to_emails?|recipients?)\s*=\s*\[?\s*request\.(?:json|form)", re.I)),
+    ("K9", "media", "Datos de la petición sin escapar en el HTML del email",
+     "Plantilla que escape los datos (React Email, MJML, el motor de plantillas)",
+     re.compile(r"\bhtml\s*:\s*`[^`]*\$\{\s*(?:req\.body|body|data|input|formData)\b")),
+    ("K8", "baja", "Email enviado por el SMTP de Gmail",
+     "Proveedor transaccional con SPF, DKIM y DMARC en tu dominio",
+     re.compile(r"smtp\.gmail\.com|service\s*:\s*[\"']gmail[\"']", re.I)),
+    ("K11", "alta", "Se descarga una URL que manda el usuario (SSRF)",
+     "Lista permitida, bloquear IP privadas y de metadatos, solo https, timeout y tamaño máximo",
+     re.compile(r"\b(?:fetch|axios(?:\.(?:get|post|request))?|got|ky|needle|superagent\.get|requests\.(?:get|post|head)|"
+                r"httpx\.(?:get|post)|urllib\.request\.urlopen|urlopen)\s*\(\s*(?:req\.(?:body|query|params)|"
+                r"request\.(?:args|json|form|GET|POST|query_params)|body|searchParams\.get\(|input)[.\[(]?\s*[\"']?\w*", re.I)),
+    ("K16", "media", "Nombre de archivo del usuario como ruta de almacenamiento",
+     "El servidor decide la ruta (identificador aleatorio) y limita tamaño y tipo",
+     re.compile(r"\bKey\s*:\s*(?:`[^`]*)?\$?\{?\s*(?:file\.(?:originalname|name)|req\.body\.\w*(?:name|filename|key|path))|"
+                r"\bKey\s*:\s*(?:file\.(?:originalname|name)|req\.body\.\w*(?:name|filename|key|path))", re.I)),
+]
+
+
+def integ_checks(texts: dict[str, str]) -> list[dict]:
+    """Integraciones de terceros (K*)."""
+    out = []
+    code = {p: t for p, t in texts.items()
+            if os.path.splitext(p)[1].lower() in (JS_EXTS | {".py", ".mts", ".cts", ".rb", ".php", ".go"})
+            and not TEST_FILE.search(p.replace("\\", "/"))}
+    for path, text in code.items():
+        lines = text.splitlines()
+        for n, line in enumerate(lines, 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in INTEG_RULES:
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+        # K1: webhook de pagos sin verificar la firma
+        m = PAY_EVENTS.search(text)
+        if m and not re.search(r"constructEvent|construct_event|constructEventAsync|webhooks\.(?:verify|unwrap)|"
+                               r"verifyWebhook|Webhook\(\s*\w+\s*\)\.verify|wh\.verify|verify_?signature|"
+                               r"verifyWebhookSignature|validateWebhook|timingSafeEqual|compare_digest|"
+                               r"createHmac|hmac\.new|svix", text, re.I):
+            out.append(finding(path, line_of(text, m.start()), "K1", "alta",
+                               "Webhook de pagos que no verifica la firma",
+                               "stripe.webhooks.constructEvent(rawBody, firma, secreto) (o el SDK del proveedor); sin firma, 400",
+                               m.group(0)))
+        # K4: cobros sin clave de idempotencia
+        for m in re.finditer(r"\bstripe\.(?:paymentIntents|charges|refunds|transfers|payouts|subscriptions)\.create\(|"
+                             r"\bstripe\.(?:PaymentIntent|Charge|Refund|Transfer|Payout|Subscription)\.create\(", text):
+            window = text[m.start():m.start() + 900]
+            if not re.search(r"idempotency_?[kK]ey", window):
+                out.append(finding(path, line_of(text, m.start()), "K4", "media",
+                                   "Operación que mueve dinero sin clave de idempotencia",
+                                   "Pasa idempotencyKey (idempotency_key) estable por operación", m.group(0)))
+        # K5: URL de autorización OAuth sin state ni PKCE
+        for m in re.finditer(r"[\"'`][^\"'`\n]*response_type=code[^\"'`\n]*", text):
+            ctx = text[max(0, m.start() - 400):m.end() + 600]
+            if "state" not in ctx:
+                out.append(finding(path, line_of(text, m.start()), "K5", "media",
+                                   "URL de autorización OAuth sin state",
+                                   "Librería con state ligado a la sesión y PKCE", m.group(0)[:80]))
+            elif "code_challenge" not in ctx:
+                out.append(finding(path, line_of(text, m.start()), "K5", "baja",
+                                   "Flujo OAuth sin PKCE",
+                                   "code_challenge (S256) y code_verifier en la sesión", m.group(0)[:80]))
+        # K13: cliente de Stripe sin versión de API
+        for m in re.finditer(r"new\s+Stripe\(\s*[^,()]+(?:\([^)]*\))?\s*\)", text):
+            out.append(finding(path, line_of(text, m.start()), "K13", "baja",
+                               "Cliente de Stripe sin apiVersion fijada",
+                               "new Stripe(clave, { apiVersion: \"…\" }) y actualizarla a propósito", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2132,6 +2233,7 @@ def main() -> int:
     findings.extend(ts_arch_checks(texts))
     findings.extend(obs_checks(texts))
     findings.extend(deploy_checks(texts))
+    findings.extend(integ_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
