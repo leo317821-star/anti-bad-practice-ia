@@ -16,7 +16,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 
 | # | Antipatrón | Señal en el código |
 |---|---|---|
-| S1 | **Secretos escritos en el código** (API keys, contraseñas, tokens) | `API_KEY = "sk-..."`, `password = "admin123"`, `AKIA...`, claves privadas PEM |
+| S1 | **Secretos escritos en el código** (API keys, contraseñas, tokens; en el repo, la imagen o la CI: [despliegue-ci.md](despliegue-ci.md), H1–H2) | `API_KEY = "sk-..."`, `password = "admin123"`, `AKIA...`, claves privadas PEM |
 | S2 | **SQL construido concatenando texto** (riesgo de inyección) | `"SELECT ... " + id`, `f"... WHERE id = {id}"` dentro de `execute()` |
 | S3 | **Ejecución dinámica o comandos de sistema con datos del usuario** | `eval()`, `exec()`, `subprocess(..., shell=True)`, `os.system(f"...")`, `child_process.exec(\`...\`)` |
 | S4 | **Deserialización insegura** | `pickle.loads`, `yaml.load` sin `SafeLoader`, `unserialize()` |

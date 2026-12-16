@@ -11,6 +11,7 @@ Busca dos tipos de problemas:
     references/typescript-arquitectura.md.
   * Errores y observabilidad en producción: códigos O* de
     references/errores-observabilidad.md.
+  * Despliegue y CI/CD: códigos H* de references/despliegue-ci.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -37,11 +38,12 @@ FRONT_EXTS = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx",
               ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx"}
 CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
              ".swift", ".scala", ".sql", ".sh", ".bash", ".ps1",
-             ".yml", ".yaml", ".toml", ".ini", ".env"}
+             ".yml", ".yaml", ".toml", ".ini", ".env", ".tf"}
 EXTS = FRONT_EXTS | CODE_EXTS
 EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage.rules", "database.rules.json",
                ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json",
-               "robots.txt", "sitemap.xml", "_redirects", "tsconfig.json", "jsconfig.json"}
+               "robots.txt", "sitemap.xml", "_redirects", "tsconfig.json", "jsconfig.json",
+               ".gitignore", ".dockerignore", "renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
              "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
@@ -458,6 +460,12 @@ def legal_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+def is_dockerfile(name: str) -> bool:
+    name = os.path.basename(name)
+    return name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile") \
+        or name == "Containerfile"
+
+
 def iter_files(paths: list[str]):
     for p in paths:
         if os.path.isfile(p):
@@ -466,7 +474,8 @@ def iter_files(paths: list[str]):
         for root, dirs, files in os.walk(p):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
-                if os.path.splitext(f)[1].lower() in EXTS or f in EXTRA_FILES:
+                if os.path.splitext(f)[1].lower() in EXTS or f in EXTRA_FILES or is_dockerfile(f) \
+                        or f.startswith(".env."):
                     yield os.path.join(root, f)
 
 
@@ -1893,6 +1902,193 @@ def obs_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+SECRET_NAME = r"[A-Z0-9_]*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)[A-Z0-9_]*"
+CI_FILES = re.compile(r"(?:^|/)(?:\.github/workflows/[^/]+\.ya?ml|\.gitlab-ci\.ya?ml|\.circleci/config\.ya?ml|"
+                      r"azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|Jenkinsfile|\.drone\.ya?ml|"
+                      r"\.woodpecker\.ya?ml|cloudbuild\.ya?ml|buildspec\.ya?ml)$")
+
+
+def deploy_checks(texts: dict[str, str]) -> list[dict]:
+    """Despliegue y CI/CD (H*)."""
+    out = []
+    if not texts:
+        return out
+    norm = {p: p.replace("\\", "/") for p in texts}
+    names = {os.path.basename(p) for p in texts}
+    has_project = bool(names & {"package.json", "pyproject.toml", "requirements.txt", "go.mod", "Gemfile",
+                                "composer.json", "Cargo.toml", "pom.xml", "build.gradle"})
+    # H1: .env sin ignorar
+    gitignores = [t for p, t in texts.items() if os.path.basename(p) == ".gitignore"]
+    env_ignored = any(re.search(r"^\s*(?:/?\*?\*?/?)\.env(?:\*|\.\*|\.local)?\s*$|^\s*\*\.env\s*$|^\s*\.env\*", g, re.M)
+                      for g in gitignores)
+    env_files = [p for p in texts if re.fullmatch(r"\.env(?:\.(?:local|production|prod|development|dev|staging))?",
+                                                   os.path.basename(p))]
+    if env_files and not env_ignored:
+        for p in env_files:
+            if re.search(r"^\s*\w+\s*=\s*\S", texts[p], re.M):
+                out.append(finding(p, 0, "H1", "alta", "Archivo .env con valores y sin ignorar en .gitignore",
+                                   ".env* en .gitignore; si ya se subió, revoca y rota las claves"))
+    elif has_project and gitignores and not env_ignored:
+        out.append(finding("(proyecto)", 0, "H1", "baja", ".gitignore no excluye los archivos .env",
+                           "Añade .env* (y !.env.example) al .gitignore"))
+    elif has_project and not gitignores:
+        out.append(finding("(proyecto)", 0, "H1", "media", "Proyecto sin .gitignore",
+                           ".gitignore con .env*, dependencias, builds y archivos locales"))
+    for p in texts:
+        if re.fullmatch(r"\.env\.(?:example|sample|template)", os.path.basename(p)):
+            m = re.search(r"^\s*" + SECRET_NAME + r"\s*=\s*(?![\"']?(?:|changeme|change-me|your[_-]\w*|xxx+|\.\.\.|<[^>]*>|tu[_-]\w*)[\"']?\s*$)\S{12,}",
+                          texts[p], re.M)
+            if m:
+                out.append(finding(p, line_of(texts[p], m.start()), "H1", "media",
+                                   "Posible clave real en el archivo de ejemplo", "Deja el valor vacío o un marcador",
+                                   m.group(0).strip()[:60]))
+    # CI
+    ci = {p: t for p, t in texts.items() if CI_FILES.search(norm[p])}
+    gh = {p: t for p, t in ci.items() if "/.github/workflows/" in "/" + norm[p]}
+    if has_project and not ci and not any(n in names for n in ("vercel.json", "netlify.toml")):
+        out.append(finding("(proyecto)", 0, "H3", "baja", "No se encuentra ninguna configuración de CI",
+                           "CI en cada PR: instalar con lockfile, tipos, linter, tests y build"))
+    for path, text in ci.items():
+        lines = text.splitlines()
+        is_gh = path in gh
+        if is_gh:
+            if not re.search(r"^\s*permissions\s*:", text, re.M):
+                out.append(finding(path, 0, "H4", "baja", "Workflow sin bloque permissions (token con permisos por defecto)",
+                                   "permissions: contents: read arriba y lo necesario en cada job"))
+            if re.search(r"\bpull_request_target\b", text) and \
+                    re.search(r"ref\s*:\s*\$\{\{\s*github\.(?:event\.pull_request\.head\.(?:sha|ref)|head_ref)", text):
+                m = re.search(r"\bpull_request_target\b", text)
+                out.append(finding(path, line_of(text, m.start()), "H5", "alta",
+                                   "pull_request_target hace checkout del código del PR (se ejecuta con los secretos)",
+                                   "Usa pull_request para código de terceros", "pull_request_target"))
+        if not re.search(r"\b(?:test|tests|pytest|vitest|jest|playwright|cypress|check|lint|tsc|mypy|ruff|go vet)\b", text):
+            out.append(finding(path, 0, "H3", "baja", "La CI no parece ejecutar tests, tipos ni linter",
+                               "Tipos, linter y tests obligatorios en cada PR"))
+        in_run = False
+        run_indent = -1
+        for n, line in enumerate(lines, 1):
+            if IGNORE_MARK in line:
+                continue
+            ind = len(line) - len(line.lstrip())
+            if re.match(r"\s*-?\s*run\s*:", line):
+                in_run, run_indent = True, ind
+            elif in_run and line.strip() and ind <= run_indent:
+                in_run = False
+            m = re.search(r"uses\s*:\s*[\"']?([\w.-]+/[\w./-]+)@([\w.-]+)", line)
+            if is_gh and m and not re.fullmatch(r"[0-9a-f]{40}", m.group(2)) \
+                    and not m.group(1).startswith(("actions/", "github/", "docker/")) and not m.group(1).startswith("./"):
+                out.append(finding(path, n, "H4", "media", f"Acción de terceros fijada por etiqueta: {m.group(1)}@{m.group(2)}",
+                                   "Fíjala por SHA de commit (con la versión en un comentario)", m.group(0)))
+            m = re.search(r"permissions\s*:\s*write-all", line)
+            if m:
+                out.append(finding(path, n, "H4", "media", "permissions: write-all",
+                                   "Solo los permisos que necesita cada job", m.group(0)))
+            if in_run or re.match(r"\s*-?\s*run\s*:", line) or re.match(r"\s*script\s*:", line):
+                m = re.search(r"\$\{\{\s*github\.(?:event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|commits|pages)\.[\w.\[\]*]*(?:title|body|message|name|ref|label|email|head_ref)|head_ref)\s*\}\}", line)
+                if m:
+                    out.append(finding(path, n, "H5", "alta", "Dato del evento interpolado en un comando (inyección en la CI)",
+                                       "Pásalo por env: y úsalo como \"$VARIABLE\"", m.group(0)))
+                m = re.search(r"\b(?:echo|printf|cat)\b[^\n]*\$\{\{\s*secrets\.", line)
+                if m:
+                    out.append(finding(path, n, "H2", "media", "Se imprime un secreto en la CI",
+                                       "No imprimas secretos; pásalos por env: al programa que los usa", m.group(0)))
+                m = re.search(r"\bnpm\s+(?:install|i)\b(?![\w-])(?!\s+-g)(?!\s+--global)", line)
+                if m:
+                    out.append(finding(path, n, "H3", "baja", "npm install en la CI (no respeta el lockfile)",
+                                       "npm ci (o pnpm i --frozen-lockfile)", m.group(0)))
+                m = re.search(r"\|\|\s*true\b|;\s*true\s*$|--passWithNoTests|--exit-zero", line)
+                if m and re.search(r"\b(?:test|lint|tsc|check|audit|mypy|ruff|eslint|pytest|vitest|jest)\b", line):
+                    out.append(finding(path, n, "H3", "media", "Comprobación de la CI que nunca falla",
+                                       "Que la CI falle si fallan los tests, los tipos o el linter", m.group(0)))
+            m = re.search(r"continue-on-error\s*:\s*true|allow_failure\s*:\s*true", line)
+            if m:
+                ctx = "\n".join(lines[max(0, n - 6):n + 3])
+                if re.search(r"\b(?:test|lint|tsc|check|typecheck|audit|mypy|ruff|eslint|pytest|vitest|jest)\b", ctx):
+                    out.append(finding(path, n, "H3", "media", "Comprobación de la CI marcada para no bloquear",
+                                       "Arregla la comprobación; que sea obligatoria", m.group(0)))
+            m = re.search(r"aws-access-key-id\s*:\s*\$\{\{\s*secrets\.", line)
+            if m:
+                out.append(finding(path, n, "H2", "baja", "Claves de nube de larga duración en la CI",
+                                   "OIDC (role-to-assume) para credenciales temporales", m.group(0)))
+    # H7/H8: Dockerfile
+    dockerfiles = {p: t for p, t in texts.items() if is_dockerfile(p)}
+    for path, text in dockerfiles.items():
+        lines = text.splitlines()
+        stages = []
+        for n, line in enumerate(lines, 1):
+            if IGNORE_MARK in line:
+                continue
+            m = re.match(r"\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, re.I)
+            if m:
+                img = m.group(1)
+                stages.append((m.group(2) or "").lower())
+                if img.lower() not in [st for st in stages[:-1] if st] and img.lower() != "scratch" and "$" not in img:
+                    if img.endswith(":latest") or (":" not in img.split("/")[-1] and "@" not in img):
+                        out.append(finding(path, n, "H7", "media", f"Imagen base sin versión fija: {img}",
+                                           "Versión concreta (mejor con digest) y variante pequeña", line.strip()))
+            m = re.match(r"\s*(?:ENV|ARG)\s+(" + SECRET_NAME + r")(?:\s*=\s*|\s+)(\S+)", line, re.I)
+            if m and not m.group(2).startswith("$"):
+                out.append(finding(path, n, "H2", "alta", f"Secreto en el Dockerfile ({m.group(1)}): queda en las capas",
+                                   "Variables en tiempo de ejecución o RUN --mount=type=secret", line.strip()))
+            m = re.search(r"\bnpm\s+(?:install|i)\b(?!\s+-g)(?!\s+--global)", line)
+            if m and line.lstrip().upper().startswith("RUN"):
+                out.append(finding(path, n, "H7", "baja", "npm install en el Dockerfile",
+                                   "npm ci --omit=dev (con el lockfile copiado antes)", line.strip()))
+            m = re.search(r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b", line)
+            if m:
+                out.append(finding(path, n, "H7", "media", "Se descarga y ejecuta un script (curl | sh)",
+                                   "Paquete del sistema o binario con checksum verificado", m.group(0)))
+        last_from = max((i for i, l in enumerate(lines) if re.match(r"\s*FROM\b", l, re.I)), default=-1)
+        final = "\n".join(lines[last_from:]) if last_from >= 0 else text
+        base = re.match(r"\s*FROM\s+(?:--platform=\S+\s+)?(\S+)", lines[last_from], re.I).group(1) if last_from >= 0 else ""
+        if not re.search(r"^\s*USER\s+(?!root\b|0\b)\S", final, re.M | re.I) and "distroless" not in base \
+                and not re.search(r":nonroot|chainguard", base):
+            out.append(finding(path, 0, "H8", "media", "El contenedor se ejecuta como root",
+                               "USER sin privilegios (node, un UID propio) en la etapa final"))
+        d = os.path.dirname(path)
+        if re.search(r"^\s*COPY\s+\.\s+\S", text, re.M | re.I) and \
+                not any(os.path.dirname(p) == d and os.path.basename(p) == ".dockerignore" for p in texts):
+            out.append(finding(path, 0, "H2", "media", "COPY . . sin .dockerignore (puede meter .env y .git en la imagen)",
+                               ".dockerignore con .env*, .git, node_modules y los builds"))
+    # H8: docker-compose con la base de datos publicada
+    for path, text in texts.items():
+        if not re.search(r"(?:^|[/\\])(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$", path):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            m = re.search(r"""^\s*-\s*["']?(?:0\.0\.0\.0:)?(5432|3306|27017|6379|9200|5672|11211|1433):\d+""", line)
+            if m and IGNORE_MARK not in line:
+                out.append(finding(path, n, "H8", "media", f"Puerto de base de datos o servicio interno publicado ({m.group(1)})",
+                                   "Solo en la red interna, o 127.0.0.1:puerto:puerto en local", line.strip()))
+    # H14: Terraform
+    for path, text in texts.items():
+        if not path.endswith(".tf"):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            m = re.search(r"""acl\s*=\s*["']public-read(?:-write)?["']|block_public_acls\s*=\s*false|"""
+                          r"""restrict_public_buckets\s*=\s*false""", line)
+            if m:
+                out.append(finding(path, n, "H14", "alta", "Bucket público", "Privado y URLs firmadas", m.group(0)))
+            m = re.search(r"""cidr_blocks\s*=\s*\[\s*["']0\.0\.0\.0/0["']""", line)
+            if m:
+                block = "\n".join(text.splitlines()[max(0, n - 8):n + 2])
+                if re.search(r"(?:from|to)_port\s*=\s*(22|3389|5432|3306|27017|6379|9200)\b", block):
+                    out.append(finding(path, n, "H14", "alta", "SSH o base de datos abiertos a todo internet (0.0.0.0/0)",
+                                       "Red privada, VPN o bastión; solo las IP necesarias", m.group(0)))
+            m = re.search(r"""["']Action["']\s*[:=]\s*["']\*["']|actions\s*=\s*\[\s*["']\*["']""", line)
+            if m:
+                out.append(finding(path, n, "H14", "media", "Permisos IAM con Action \"*\"",
+                                   "Solo las acciones necesarias sobre los recursos necesarios", m.group(0)))
+    # H15: sin actualizaciones automáticas de dependencias
+    has_updater = any(re.search(r"(?:^|/)\.github/dependabot\.ya?ml$|(?:^|/)renovate\.json5?$|(?:^|/)\.renovaterc", norm[p])
+                      for p in texts)
+    if has_project and ci and not has_updater:
+        out.append(finding("(proyecto)", 0, "H15", "baja", "Sin Dependabot ni Renovate",
+                           "Actualizaciones automáticas en PR pequeños y auditoría de dependencias en CI"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -1935,6 +2131,7 @@ def main() -> int:
     findings.extend(llm_checks(texts))
     findings.extend(ts_arch_checks(texts))
     findings.extend(obs_checks(texts))
+    findings.extend(deploy_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

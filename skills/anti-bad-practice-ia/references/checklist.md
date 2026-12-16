@@ -178,6 +178,24 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Despliegue y CI/CD
+Detalle en [despliegue-ci.md](despliegue-ci.md).
+
+- [ ] `.env*` en `.gitignore` y `.dockerignore`; `.env.example` sin valores reales; escáner de secretos en *pre-commit* y CI.
+- [ ] Ningún secreto en `ENV`/`ARG` del Dockerfile ni impreso en la CI; OIDC en vez de claves de nube fijas.
+- [ ] CI en cada PR: instalar con el lockfile, tipos, linter, tests y *build*, todo obligatorio (sin `continue-on-error` ni `|| true`).
+- [ ] Acciones de terceros fijadas por SHA; `permissions` mínimos en cada *workflow*.
+- [ ] Ningún `${{ github.event.* }}` interpolado en `run`; sin `pull_request_target` que ejecute el código del PR.
+- [ ] Rama principal protegida: PR, revisión humana, comprobaciones obligatorias y sin *force push*.
+- [ ] Dockerfile con base fijada, varias etapas, `npm ci`, `USER` sin privilegios y sin `curl | sh`.
+- [ ] Bases de datos y servicios internos sin publicar en internet.
+- [ ] Se construye una vez y se promueve la misma imagen; vuelta atrás en un paso.
+- [ ] Migraciones compatibles hacia atrás, ejecutadas una vez y con copia previa.
+- [ ] Entornos separados con sus propias claves y datos; *previews* sin datos ni claves de producción.
+- [ ] Infraestructura como código; sin *buckets* públicos, `0.0.0.0/0` en SSH o bases de datos, ni IAM con `*`.
+- [ ] Dependabot o Renovate y auditoría de dependencias en CI.
+- [ ] Copias de seguridad con restauración probada y alertas de presupuesto.
+
 ## Errores y observabilidad
 Detalle en [errores-observabilidad.md](errores-observabilidad.md).
 
