@@ -178,6 +178,26 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Apps móviles
+Detalle en [apps-moviles.md](apps-moviles.md).
+
+- [ ] En la app solo claves públicas (nada secreto en `EXPO_PUBLIC_*`, `app.json`, `Info.plist` o `BuildConfig`).
+- [ ] *Tokens* en Keychain/Keystore, nunca en `AsyncStorage`, `SharedPreferences` o `UserDefaults`.
+- [ ] Solo HTTPS en producción; excepciones de ATS y de tráfico en claro solo en depuración.
+- [ ] *Universal Links*/*App Links* verificados, OAuth con PKCE y parámetros de los enlaces validados.
+- [ ] WebView solo con dominios propios, sin acceso a ficheros, y puente JS ↔ nativo con lista permitida.
+- [ ] *Release* sin `debuggable`, con `allowBackup` controlado, sin logs sensibles y con informe de fallos.
+- [ ] Permisos en contexto, mínimos y con texto de propósito concreto; sin permisos sensibles que no se usen.
+- [ ] *Privacy manifest*, etiqueta de privacidad y sección de seguridad de los datos que coinciden con el código; ATT antes de rastrear.
+- [ ] Estados sin conexión, caché local y cola de envíos sin duplicados.
+- [ ] Versión mínima comprobada al abrir; API compatible con las versiones instaladas; OTA ligadas a la versión nativa.
+- [ ] Estado guardado al pasar a segundo plano; tareas largas con las APIs del sistema.
+- [ ] *Safe areas*, teclado, zonas táctiles de 44 pt / 48 dp y «Atrás» de Android.
+- [ ] Tamaño de texto, modo oscuro, etiquetas de accesibilidad y reducir movimiento; probado con VoiceOver y TalkBack.
+- [ ] Notificaciones pedidas en contexto, por categorías, sin datos sensibles en el texto.
+- [ ] Listas virtualizadas, imágenes al tamaño de pantalla y pruebas en un Android de gama baja en *release*.
+- [ ] Claves de firma fuera del repositorio, versionado automático, borrado de cuenta en la app y guías de las tiendas revisadas.
+
 ## Tiempo real
 Detalle en [tiempo-real.md](tiempo-real.md).
 

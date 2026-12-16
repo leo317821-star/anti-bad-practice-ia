@@ -24,6 +24,7 @@ Busca dos tipos de problemas:
   * Tiempo real (WebSocket, SSE, Socket.IO): códigos Y17–Y32 de references/tiempo-real.md.
   * Privacidad técnica (minimización, URLs, analítica, session replay, retención): códigos L16–L31 de
     references/privacidad-tecnica.md.
+  * Apps móviles (React Native, Expo, Flutter, nativas): códigos Z* de references/apps-moviles.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -50,12 +51,13 @@ FRONT_EXTS = {".html", ".htm", ".css", ".scss", ".sass", ".less", ".js", ".jsx",
               ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx"}
 CODE_EXTS = {".py", ".go", ".java", ".kt", ".rb", ".php", ".cs", ".rs",
              ".swift", ".scala", ".sql", ".sh", ".bash", ".ps1",
-             ".yml", ".yaml", ".toml", ".ini", ".env", ".tf", ".prisma"}
+             ".yml", ".yaml", ".toml", ".ini", ".env", ".tf", ".prisma", ".dart", ".gradle", ".kts"}
 EXTS = FRONT_EXTS | CODE_EXTS
 EXTRA_FILES = {"package.json", "Dockerfile", ".env", "firestore.rules", "storage.rules", "database.rules.json",
                ".htaccess", "_headers", "vercel.json", "netlify.toml", "nginx.conf", "web.config", "firebase.json",
                "robots.txt", "sitemap.xml", "_redirects", "tsconfig.json", "jsconfig.json",
-               ".gitignore", ".dockerignore", "renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json"}
+               ".gitignore", ".dockerignore", "renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json",
+               "app.json", "eas.json", "AndroidManifest.xml", "network_security_config.xml", "Info.plist"}
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", ".nuxt",
              ".svelte-kit", ".astro", "out", "coverage", ".turbo", ".vercel",
              "vendor", ".cache", ".venv", "venv", "env", "__pycache__",
@@ -3002,6 +3004,103 @@ def privacy_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+SIGNING_EXTS = (".jks", ".keystore", ".p12", ".mobileprovision", ".p8", ".pfx")
+MOBILE_RULES = [
+    ("Z1", "alta", "Secreto en una variable pública de la app (se empaqueta y se puede extraer)",
+     "En la app solo claves públicas; lo secreto, detrás de tu servidor",
+     re.compile(r"\bEXPO_PUBLIC_\w*(?:SECRET|PRIVATE|SERVICE_ROLE|OPENAI|ANTHROPIC|GEMINI|GROQ|STRIPE_SK|STRIPE_SECRET|AWS_SECRET|ADMIN)\w*", re.I)),
+    ("Z1", "alta", "Clave secreta en la configuración de la app",
+     "En la app solo claves públicas; lo secreto, detrás de tu servidor",
+     re.compile(r"""["'<](?:key>)?\w*(?:openai|anthropic|service_?role|stripe_?secret|secret_?key|api_?secret|client_?secret|aws_?secret)\w*(?:["']\s*:\s*["'][^"'$]{8,}|</key>)""", re.I)),
+    ("Z2", "alta", "Token guardado en almacenamiento sin cifrar",
+     "Keychain/Keystore: expo-secure-store, react-native-keychain, flutter_secure_storage, EncryptedSharedPreferences",
+     re.compile(r"""\b(?:AsyncStorage\.setItem|MMKV\w*\.set|storage\.set|prefs\.set(?:String)?|putString|setString)\(\s*["'`][\w.:-]*(?:token|jwt|session|auth|refresh|password|secret|credential)[\w.:-]*["'`]|"""
+                r"""UserDefaults\.standard\.set\([^)]*forKey:\s*"[\w.]*(?:token|jwt|session|auth|password|secret)""", re.I)),
+    ("Z3", "alta", "Tráfico HTTP sin cifrar permitido",
+     "Solo HTTPS; excepciones limitadas al dominio de desarrollo y solo en depuración",
+     re.compile(r"""usesCleartextTraffic\s*[=:]\s*["']?true|"NSAllowsArbitraryLoads"\s*:\s*true|<base-config[^>]*cleartextTrafficPermitted="true\"""")),
+    ("Z6", "alta", "Compilación depurable",
+     "debuggable solo en la compilación de depuración",
+     re.compile(r"""android:debuggable\s*=\s*"true\"""")),
+    ("Z6", "media", "Copia de seguridad del sistema activada (puede incluir tokens y datos)",
+     "allowBackup=\"false\" o reglas de copia que excluyan lo sensible",
+     re.compile(r"""android:allowBackup\s*=\s*"true"|"allowBackup"\s*:\s*true""")),
+    ("Z5", "media", "WebView que acepta cualquier origen",
+     "Lista de dominios propios; lo externo en el navegador del sistema",
+     re.compile(r"""originWhitelist\s*=\s*\{\s*\[\s*["']\*["']""")),
+    ("Z5", "alta", "WebView con acceso a ficheros locales",
+     "Sin acceso a ficheros desde la WebView",
+     re.compile(r"""allow(?:File|UniversalAccessFromFile|FileAccessFromFile)\w*\s*=\s*\{?\s*true|setAllow(?:File|UniversalAccessFromFile|FileAccessFromFile)\w*\(\s*true""")),
+    ("Z7", "media", "Permiso sensible (Google Play exige justificarlo)",
+     "Quítalo si no es imprescindible; si lo es, pídelo en contexto y decláralo en la tienda",
+     re.compile(r"""\b(?:android\.permission\.)?(ACCESS_BACKGROUND_LOCATION|READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CALL_LOG|WRITE_CALL_LOG|PROCESS_OUTGOING_CALLS|QUERY_ALL_PACKAGES|MANAGE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|REQUEST_INSTALL_PACKAGES)\b""")),
+    ("Z7", "baja", "Ubicación «siempre» en iOS",
+     "«Mientras se usa» salvo que la función necesite segundo plano",
+     re.compile(r"""NSLocationAlways(?:AndWhenInUse)?UsageDescription""")),
+    ("Z13", "media", "Se desactiva el tamaño de texto del usuario",
+     "Respeta el tamaño de texto del sistema y diseña para que crezca",
+     re.compile(r"""allowFontScaling\s*=\s*\{\s*false\s*\}|maxFontSizeMultiplier\s*=\s*\{\s*1(?:\.0)?\s*\}|TextScaler\.noScaling|textScaleFactor\s*:\s*1(?:\.0)?\b""")),
+    ("Z16", "alta", "Contraseña de firma escrita en la configuración",
+     "Credenciales de firma en variables de entorno o en el gestor de la CI (EAS, fastlane match)",
+     re.compile(r"""\b(?:storePassword|keyPassword)\s*[=(]?\s*["'][^"'$]{4,}["']""")),
+]
+
+
+def mobile_checks(texts: dict[str, str], roots: list[str]) -> list[dict]:
+    """Apps móviles: React Native, Expo, Flutter y nativas (Z*)."""
+    out = []
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        name = os.path.basename(path)
+        norm = path.replace("\\", "/")
+        if TEST_FILE.search(norm) or re.search(r"(?:^|/)(?:tests?|__tests__|test_driver|integration_test)/", norm):
+            continue
+        mobile_file = ext in (JS_EXTS | {".mts", ".cts", ".dart", ".kt", ".kts", ".swift", ".java", ".gradle", ".env"}) \
+            or name in ("app.json", "eas.json", "AndroidManifest.xml", "network_security_config.xml", "Info.plist") \
+            or name.startswith(".env") or name.startswith("app.config")
+        if not mobile_file:
+            continue
+        debug_only = bool(re.search(r"(?:^|/)(?:src/)?debug/", norm))
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if IGNORE_MARK in line:
+                continue
+            n = i + 1
+            for rid, sev, msg, fix, pat in MOBILE_RULES:
+                if debug_only and rid in ("Z3", "Z6"):
+                    continue
+                if rid == "Z1" and msg.startswith("Clave") and not (name in ("app.json", "Info.plist", "eas.json") or name.startswith("app.config")):
+                    continue
+                if rid == "Z7" and not (name in ("AndroidManifest.xml", "app.json", "Info.plist") or name.startswith("app.config")):
+                    continue
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+            if ext in JS_EXTS and re.search(r"<ScrollView\b", line):
+                body = "\n".join(lines[i:i + 15])
+                if re.search(r"\.map\(", body) and not re.search(r"horizontal|\.slice\(\s*0\s*,\s*\d\)", body):
+                    out.append(finding(path, n, "Z15", "media", "ScrollView con .map(): renderiza todos los elementos",
+                                       "FlatList o FlashList (virtualizadas) con keyExtractor", line.strip()[:90]))
+        if name == "Info.plist":
+            m = re.search(r"<key>NSAllowsArbitraryLoads</key>\s*<true\s*/>", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "Z3", "alta", "App Transport Security desactivado (NSAllowsArbitraryLoads)",
+                                   "Solo HTTPS; excepciones por dominio (NSExceptionDomains) y solo para desarrollo", "NSAllowsArbitraryLoads"))
+    # Claves de firma en el repositorio
+    for root_path in roots:
+        if os.path.isfile(root_path):
+            continue
+        for root, dirs, files in os.walk(root_path):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for f in files:
+                ignored = any(re.search(r"(?m)^\s*(?:\*\*/)?(?:\*" + re.escape(os.path.splitext(f)[1]) + r"|" + re.escape(f) + r")\s*$", t)
+                              for k, t in texts.items() if os.path.basename(k) == ".gitignore")
+                if f.lower().endswith(SIGNING_EXTS) and f != "debug.keystore" and not ignored:
+                    out.append(finding(os.path.join(root, f), 0, "Z16", "alta", "Clave o certificado de firma en el repositorio",
+                                       "Fuera del repositorio: Play App Signing, EAS credentials, fastlane match o el gestor de secretos de la CI", f))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -3054,6 +3153,7 @@ def main() -> int:
     findings.extend(jobs_checks(texts))
     findings.extend(realtime_checks(texts))
     findings.extend(privacy_checks(texts))
+    findings.extend(mobile_checks(texts, args.paths))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
