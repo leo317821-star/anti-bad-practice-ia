@@ -108,7 +108,7 @@ Código que compila, pasa la revisión rápida y funciona en la demo, pero hace 
 | G2 | **Peticiones en cascada** (*waterfall*): una espera a la otra sin necesitar su resultado | `await` seguidos e independientes, `await fetch` dentro de un `for`, un hijo que solo pide sus datos cuando el padre ya terminó |
 | G3 | **Una petición por cada tecla**, scroll o cambio de tamaño | `fetch` dentro de `onChange`, `input`, `keyup`, `scroll` o `resize` sin *debounce* ni *throttle* |
 | G4 | **Condiciones de carrera**: una respuesta vieja pisa a la nueva | `useEffect` con `fetch` sin `AbortController` ni bandera de cancelación; resultados de una búsqueda anterior que aparecen tarde |
-| G5 | **Polling agresivo** | `setInterval(fetch…, 1000)` que sigue con la pestaña oculta y sin parar nunca |
+| G5 | **Polling agresivo** (y WebSocket, SSE y canales en vivo: [tiempo-real.md](tiempo-real.md), Y17–Y32) | `setInterval(fetch…, 1000)` que sigue con la pestaña oculta y sin parar nunca |
 | G6 | **Pedir de más o de menos**: descargar toda la tabla para filtrarla o paginarla en el navegador, o una petición por cada elemento de una lista (N+1 desde el cliente) | `fetch('/api/products')` + `.filter()` en el cliente; `items.map(i => fetch('/api/item/' + i.id))` |
 | G7 | **Doble envío y efectos dobles** | Botón que se puede pulsar dos veces mientras envía; reintentos que crean dos pedidos o cobran dos veces |
 | G8 | **Respuestas sin comprobar** | `fetch(...).then(r => r.json())` sin mirar `r.ok` (`fetch` no falla con un 404 o un 500); datos de la API usados sin validar |

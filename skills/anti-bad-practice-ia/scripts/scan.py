@@ -20,7 +20,8 @@ Busca dos tipos de problemas:
     de references/agentes-ia.md.
   * Bases de datos y modelado: códigos P18–P33 de references/bases-de-datos.md.
   * Autenticación y cuentas: códigos S11–S26 de references/autenticacion.md.
-  * Tareas en segundo plano (colas, cron, workers): códigos Y* de references/tareas-segundo-plano.md.
+  * Tareas en segundo plano (colas, cron, workers): códigos Y1–Y16 de references/tareas-segundo-plano.md.
+  * Tiempo real (WebSocket, SSE, Socket.IO): códigos Y17–Y32 de references/tiempo-real.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2834,6 +2835,106 @@ def jobs_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+def _bytes(expr: str):
+    """Evalúa un tamaño escrito como producto (1e8, 100 * 1024 * 1024)."""
+    expr = expr.strip()
+    if re.fullmatch(r"\d+(?:\.\d+)?e\d+", expr):
+        return int(float(expr))
+    return _ms(expr)
+
+
+def realtime_checks(texts: dict[str, str]) -> list[dict]:
+    """Tiempo real: WebSocket, SSE y Socket.IO (Y17–Y32)."""
+    out = []
+    has_adapter = any(re.search(r"createAdapter|\.adapter\(|socket\.io-redis|@socket\.io/\w+-adapter", t) for t in texts.values())
+    for path, text in texts.items():
+        ext = os.path.splitext(path)[1].lower()
+        norm = path.replace("\\", "/")
+        if TEST_FILE.search(norm) or re.search(r"(?:^|/)tests?/|(?:^|/)test_\w+\.py$|_test\.py$", norm):
+            continue
+        js = ext in (JS_EXTS | {".mts", ".cts"})
+        py = ext == ".py"
+        if not (js or py):
+            continue
+        lines = text.splitlines()
+        if py:
+            m = re.search(r"\bwebsockets\.(?:serve|server\.serve)\(", text)
+            if m and not re.search(r"\borigins\s*=", text):
+                out.append(finding(path, line_of(text, m.start()), "Y21", "media", "Servidor WebSocket sin lista de orígenes (CSWSH)",
+                                   "websockets.serve(..., origins=[\"https://tu-dominio\"])", m.group(0)))
+            m = re.search(r"@\w+\.websocket\(", text)
+            if m and not re.search(r"""headers(?:\.get\(\s*|\[\s*)["']origin["']|\bOrigin\b|check_origin|allowed_origins""", text, re.I):
+                out.append(finding(path, line_of(text, m.start()), "Y21", "media", "WebSocket sin comprobar el origen (CSWSH)",
+                                   "Compara websocket.headers['origin'] con una lista exacta antes de aceptar", m.group(0)))
+            continue
+        # --- JS/TS ---
+        m = re.search(r"new\s+(?:WebSocketServer|WebSocket\.Server|WSServer)\(", text)
+        if m and not re.search(r"verifyClient|headers\.origin|headers\[\s*[\"']origin|handleUpgrade|allowRequest|checkOrigin", text, re.I):
+            out.append(finding(path, line_of(text, m.start()), "Y21", "media", "Servidor WebSocket sin comprobar el origen (CSWSH)",
+                               "verifyClient (o en el evento upgrade) con una lista exacta de orígenes", m.group(0)))
+        server_io = bool(re.search(r"""from\s+["']socket\.io["']|require\(\s*["']socket\.io["']\)|new\s+(?:Server|SocketIOServer)\(""", text))
+        effects = []
+        seen_id = set()
+        for i, line in enumerate(lines):
+            if IGNORE_MARK in line:
+                continue
+            n = i + 1
+            win = "\n".join(lines[i:i + 8])
+            m = re.search(r"\bcors\s*:\s*\{[^}]*\borigin\s*:\s*(?:[\"']\*[\"']|true\b)", win if server_io else "")
+            if m and m.start() < len(line):
+                out.append(finding(path, n, "Y21", "media", "Socket.IO acepta conexiones de cualquier origen",
+                                   "cors: { origin: [\"https://tu-dominio\"], credentials: true }", m.group(0)[:80]))
+            m = re.search(r"new\s+(?:WebSocket|EventSource|ReconnectingWebSocket)\(\s*[`\"'][^`\"']*[?&](?:token|access_token|jwt|auth|api_?key|password)=", line, re.I)
+            if m:
+                out.append(finding(path, n, "Y22", "media", "Token largo en la URL de la conexión (acaba en logs)",
+                                   "Ticket de un solo uso y corta duración, o cookie HttpOnly con comprobación de Origin", m.group(0)[:80]))
+            m = re.search(r"\.on\(\s*[\"'`](?:join|subscribe|enter|join[_-]?room|joinRoom)[\"'`]\s*,\s*(?:async\s*)?\(?\s*\{?\s*(\w+)", line)
+            if m:
+                body = "\n".join(lines[i:i + 6])
+                if re.search(r"\.join\(\s*" + re.escape(m.group(1)), body) and not re.search(r"\bif\b|\bcan\w*\(|authori[sz]|permi|allowed|check|assert|verify|member", body, re.I):
+                    out.append(finding(path, n, "Y23", "media", "Entra en la sala que pide el cliente sin comprobar permisos",
+                                       "Comprueba que el usuario de la conexión puede acceder a esa sala antes de socket.join", line.strip()[:90]))
+            if re.search(r"\.on\(\s*[\"'`][\w:-]+[\"'`]\s*,", line):
+                body = "\n".join(lines[i:i + 6])
+                m = re.search(r"\b(?:data|msg|message|payload|body|params)\.(?:userId|user_id|senderId|sender_id|authorId|from)\b", body)
+                ln = n + body[:m.start()].count("\n") if m else 0
+                if m and ln not in seen_id:
+                    seen_id.add(ln)
+                    out.append(finding(path, ln, "Y23", "media", "La identidad sale del mensaje del cliente",
+                                       "Usa el usuario de la conexión autenticada (socket.data.user), nunca el del mensaje", m.group(0)))
+            m = re.search(r"\b(maxHttpBufferSize|maxPayload)\s*:\s*([\d_.e\s*]+)", line)
+            if m:
+                v = _bytes(m.group(2))
+                if v and v > 10 * 1024 * 1024:
+                    out.append(finding(path, n, "Y24", "media", f"{m.group(1)} de {v // (1024 * 1024)} MB",
+                                       "Tamaño máximo de mensaje pequeño (1 MB o menos); ficheros por subida aparte", m.group(0).strip()))
+            m = re.search(r"\b(?:io|socketServer|server)\.emit\(|\bsocket\.broadcast\.emit\(", line)
+            if m and (server_io or "wss" in text):
+                out.append(finding(path, n, "Y26", "baja", "Evento enviado a todos los conectados",
+                                   "Salas o canales por recurso y permiso: io.to(sala).emit", m.group(0)))
+            m = re.search(r"\b(?:const|let)\s+(rooms|salas|clients|clientes|connections|conexiones|sockets|users|usuarios|online)\s*=\s*new\s+(?:Map|Set)\(", line)
+            if m and (server_io or re.search(r"WebSocketServer|wss\.", text)) and not has_adapter:
+                out.append(finding(path, n, "Y25", "baja", f"Estado de las conexiones en memoria ({m.group(1)}): con varias réplicas no se comparte",
+                                   "Adaptador de Redis o Postgres (backplane) o servicio gestionado; el estado importante en la base de datos", m.group(0)))
+            if re.search(r"\buseEffect\(", line):
+                end = i
+                for j in range(i, min(i + 30, len(lines))):
+                    end = j
+                    if j > i and re.match(r"\s*\}\s*,\s*\[", lines[j]):
+                        break
+                effects.append((i, "\n".join(lines[i:end + 1])))
+        for i, body in effects:
+            m = re.search(r"new\s+(?:WebSocket|EventSource)\(|\.channel\(\s*[`\"']|\bio\(\s*[`\"']?|\.subscribe\(|\.on\(\s*[\"'`][\w:-]+[\"'`]", body)
+            if m and not re.search(r"\breturn\b", body):
+                out.append(finding(path, i + 1, "Y29", "media", "Conexión o suscripción en useEffect sin limpieza (se acumulan)",
+                                   "Devuelve la limpieza: return () => { ws.close(); channel.unsubscribe(); socket.off(...) }", m.group(0)[:60]))
+        m = re.search(r"new\s+WebSocket\(", text)
+        if m and not re.search(r"onclose|addEventListener\(\s*[\"']close|reconnect|Reconnecting|WebSocketServer|\.on\(\s*[\"']close", text):
+            out.append(finding(path, line_of(text, m.start()), "Y18", "media", "WebSocket sin reconexión (onclose)",
+                               "Reconexión con espera exponencial y jitter, o una librería que la traiga", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2884,6 +2985,7 @@ def main() -> int:
     findings.extend(db_checks(texts))
     findings.extend(auth_checks(texts))
     findings.extend(jobs_checks(texts))
+    findings.extend(realtime_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

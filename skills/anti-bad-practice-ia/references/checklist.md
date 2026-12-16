@@ -178,6 +178,25 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Tiempo real
+Detalle en [tiempo-real.md](tiempo-real.md).
+
+- [ ] La tecnología más simple que sirva (*polling*, SSE, WebSocket o servicio gestionado).
+- [ ] Reconexión con espera exponencial y *jitter*; indicador de «Reconectando…».
+- [ ] Latido cada 20–30 s y *timeouts* del proxy mayores que el latido.
+- [ ] Lo perdido se recupera al reconectar (último identificador o estado completo).
+- [ ] Lista exacta de orígenes en el *handshake* (sin `origin: "*"`).
+- [ ] Autenticación en el *handshake* con *ticket* corto (sin *tokens* largos en la URL); conexiones cerradas al cerrar sesión o perder permisos.
+- [ ] Identidad tomada de la conexión; permisos en cada `join` y mensaje; mensajes validados con esquema; RLS en los canales.
+- [ ] Tamaño máximo de mensaje, límite de conexiones y de mensajes por segundo; librerías al día.
+- [ ] Con varias réplicas, adaptador de Redis/Postgres o servicio gestionado.
+- [ ] Salas por recurso y permiso; solo los cambios; eventos frecuentes agrupados.
+- [ ] Contrapresión para clientes lentos.
+- [ ] Mensajes con versión o secuencia, aplicados de forma idempotente; CRDT/OT con librería para edición colaborativa.
+- [ ] Una conexión por app; limpieza al desmontar (`close`, `unsubscribe`, `off`).
+- [ ] Confirmación del servidor por mensaje y estados visibles (enviando, error, reintentar).
+- [ ] Drenaje ordenado en los despliegues; métricas de conexiones, reconexiones y latencia.
+
 ## Tareas en segundo plano
 Detalle en [tareas-segundo-plano.md](tareas-segundo-plano.md).
 
