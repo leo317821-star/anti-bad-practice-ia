@@ -27,6 +27,7 @@ Busca dos tipos de problemas:
   * Apps móviles (React Native, Expo, Flutter, nativas): códigos Z* de references/apps-moviles.md.
   * Documentación generada por IA (README, comentarios, docstrings, licencias): códigos M9–M24 de
     references/documentacion.md.
+  * Coste en la nube (presupuestos, logs, almacenamiento, escalado, CI): códigos H17–H32 de references/coste-nube.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -3285,6 +3286,96 @@ def docs_checks(texts: dict[str, str], roots: list[str]) -> list[dict]:
     return out
 
 
+def _tf_blocks(text: str, rtype: str):
+    """Devuelve (inicio, cuerpo) de cada bloque resource "rtype" de un fichero Terraform."""
+    for m in re.finditer(r'resource\s+"' + rtype + r'"\s+"[\w-]+"\s*\{', text):
+        depth, j = 1, m.end()
+        while j < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[j], 0)
+            j += 1
+        yield m.start(), text[m.end():j - 1]
+
+
+def cost_checks(texts: dict[str, str]) -> list[dict]:
+    """Coste en la nube (H17–H32)."""
+    out = []
+    tf = {p: t for p, t in texts.items() if p.endswith(".tf")}
+    tf_all = "\n".join(tf.values())
+    if tf:
+        aws = re.search(r'provider\s+"aws"|resource\s+"aws_', tf_all)
+        gcp = re.search(r'provider\s+"google"|resource\s+"google_', tf_all)
+        first = next(iter(tf))
+        if aws and "aws_budgets_budget" not in tf_all:
+            out.append(finding(first, 0, "H19", "media", "Infraestructura de AWS sin presupuesto ni alertas de gasto",
+                               "aws_budgets_budget con avisos al 50, 80 y 100 % (y Cost Anomaly Detection)"))
+        if gcp and "google_billing_budget" not in tf_all:
+            out.append(finding(first, 0, "H19", "media", "Infraestructura de Google Cloud sin presupuesto ni alertas de gasto",
+                               "google_billing_budget con umbrales y notificaciones"))
+        if aws and "default_tags" not in tf_all:
+            for p, t in tf.items():
+                untagged = [start for start, body in _tf_blocks(t, r"aws_(?:instance|db_instance|rds_cluster|s3_bucket|lambda_function|ecs_service|eks_cluster|nat_gateway|lb|elasticache_cluster)")
+                            if not re.search(r"^\s*tags\s*=", body, re.M)]
+                if untagged:
+                    out.append(finding(p, line_of(t, untagged[0]), "H25", "baja", f"{len(untagged)} recursos sin etiquetas (no se sabe de quién son ni qué cuestan)",
+                                       "default_tags en el provider (proyecto, entorno, responsable)"))
+        for p, t in tf.items():
+            for start, body in _tf_blocks(t, "aws_cloudwatch_log_group"):
+                m = re.search(r"retention_in_days\s*=\s*(\d+)", body)
+                if not m or m.group(1) == "0":
+                    out.append(finding(p, line_of(t, start), "H22", "media", "Grupo de logs sin retención (se guarda y se paga para siempre)",
+                                       "retention_in_days = 14 o 30 (más para auditoría, en almacenamiento barato)"))
+            for start, body in _tf_blocks(t, "aws_s3_bucket_versioning"):
+                if re.search(r'status\s*=\s*"Enabled"', body) and "noncurrent_version_expiration" not in tf_all:
+                    out.append(finding(p, line_of(t, start), "H24", "media", "Bucket versionado sin borrar versiones antiguas (crece sin fin)",
+                                       "aws_s3_bucket_lifecycle_configuration con noncurrent_version_expiration y abort_incomplete_multipart_upload"))
+            for m in re.finditer(r'\b(instance_type|instance_class|node_type)\s*=\s*"(?:db\.|cache\.)?[a-z]+\d+[a-z]*\.(\d+)xlarge"', t):
+                if int(m.group(2)) >= 4:
+                    out.append(finding(p, line_of(t, m.start()), "H17", "baja", f"Instancia grande ({m.group(0).split('=')[1].strip()}): ¿medida con carga real?",
+                                       "Empieza con el tamaño mínimo que aguante la carga y sube con métricas", m.group(0)))
+            for m in re.finditer(r'resource\s+"aws_nat_gateway"', t):
+                out.append(finding(p, line_of(t, m.start()), "H26", "baja", "NAT Gateway (coste fijo por hora y por GB procesado)",
+                                   "VPC endpoints para S3/DynamoDB, uno solo fuera de producción, o subred pública con security groups"))
+            for m in re.finditer(r"\b(max_size|max_capacity|maximum_capacity|max_instance_count|max_replicas)\s*=\s*(\d+)", t):
+                if int(m.group(2)) >= 50:
+                    out.append(finding(p, line_of(t, m.start()), "H18", "baja", f"Escalado hasta {m.group(2)} instancias",
+                                       "Máximo que puedas pagar en el peor caso, con alerta al acercarse", m.group(0)))
+            for m in re.finditer(r"\btimeout\s*=\s*(\d+)", t):
+                if int(m.group(1)) >= 600 and "aws_lambda_function" in t[max(0, m.start() - 1500):m.start()]:
+                    out.append(finding(p, line_of(t, m.start()), "H21", "baja", f"Función con timeout de {m.group(1)} s",
+                                       "Funciones cortas; lo largo a una cola o a un contenedor", m.group(0)))
+    for path, text in texts.items():
+        name = os.path.basename(path)
+        norm = path.replace("\\", "/")
+        if name == "vercel.json" or name.startswith("serverless."):
+            for m in re.finditer(r'"schedule"\s*:\s*"(\*|\*/1) \* \* \* \*"|\brate\(\s*1\s+minute\s*\)|schedule:\s*["\']?(?:\*|\*/1) \* \* \* \*', text):
+                out.append(finding(path, line_of(text, m.start()), "H21", "media", "Tarea programada cada minuto (¿para mantener la función caliente?)",
+                                   "Intervalo mayor; si la latencia en frío importa, provisioned concurrency o un servidor", m.group(0)))
+            for m in re.finditer(r'"maxDuration"\s*:\s*(\d+)|\btimeout:\s*(\d+)', text):
+                v = int(m.group(1) or m.group(2))
+                if v >= 600:
+                    out.append(finding(path, line_of(text, m.start()), "H21", "baja", f"Función con duración máxima de {v} s",
+                                       "Funciones cortas; lo largo a una cola o a un contenedor", m.group(0)))
+        if re.search(r"(?:^|/)\.env\.(?:production|prod)$|(?:^|/)(?:prod|production)\.(?:ya?ml|json|toml|ini)$", norm):
+            m = re.search(r"(?im)^\s*\"?(?:LOG_LEVEL|LOGLEVEL|log_level|level)\"?\s*[:=]\s*[\"']?(?:debug|trace|verbose)\b", text)
+            if m:
+                out.append(finding(path, line_of(text, m.start()), "H22", "baja", "Nivel de log debug en producción (coste de ingesta)",
+                                   "info en producción; debug solo temporal y acotado", m.group(0).strip()))
+        if "/.github/workflows/" in "/" + norm and path.endswith((".yml", ".yaml")):
+            on_push = re.search(r"(?m)^on:\s*(?:\[?\s*push\b|\n\s+push:\s*$)", text)
+            if on_push and "concurrency" not in text and not re.search(r"(?m)^\s+push:\s*\n\s+branches", text):
+                out.append(finding(path, line_of(text, on_push.start()), "H27", "baja", "Workflow en cada push a cualquier rama y sin cancelar ejecuciones anteriores",
+                                   "concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true } y filtro de ramas"))
+            for m in re.finditer(r"runs-on:\s*[\"']?[\w-]*(?:\d+-cores|xlarge|-large\b|\d{2,}vcpu)", text):
+                out.append(finding(path, line_of(text, m.start()), "H27", "baja", "Runner grande (se paga por minuto)",
+                                   "Runners grandes solo para los trabajos pesados", m.group(0)))
+            if re.search(r"uses:\s*actions/setup-(?:node|python)@", text) and re.search(r"\b(?:npm ci|npm install|pnpm install|yarn install|pip install)\b", text) \
+                    and not re.search(r"\bcache:|actions/cache@", text):
+                m = re.search(r"uses:\s*actions/setup-(?:node|python)@", text)
+                out.append(finding(path, line_of(text, m.start()), "H27", "baja", "Dependencias instaladas sin caché en cada ejecución",
+                                   "cache: npm / pip en actions/setup-node o setup-python", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -3339,6 +3430,7 @@ def main() -> int:
     findings.extend(privacy_checks(texts))
     findings.extend(mobile_checks(texts, args.paths))
     findings.extend(docs_checks(texts, args.paths))
+    findings.extend(cost_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)

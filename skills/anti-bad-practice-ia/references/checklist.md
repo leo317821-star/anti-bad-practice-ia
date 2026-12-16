@@ -364,6 +364,26 @@ Detalle en [integraciones.md](integraciones.md).
 - [ ] Un adaptador por proveedor; los tests usan el modo de prueba o un simulado, nunca la cuenta real.
 - [ ] Subidas con ruta decidida por el servidor, límite de tamaño y tipo, y servidas desde otro dominio.
 
+## Coste en la nube
+Detalle en [coste-nube.md](coste-nube.md).
+
+- [ ] Recursos del tamaño mínimo que aguanta la carga real; *multi-AZ* y réplicas solo donde hace falta.
+- [ ] Máximo de *autoscaling* y de concurrencia; ningún disparador que se active con su propia salida.
+- [ ] Presupuesto con alertas al 50, 80 y 100 % y límite de gasto en las plataformas de pago por uso.
+- [ ] CDN y caché para lo estático; ficheros grandes desde almacenamiento de objetos; tráfico en la misma región.
+- [ ] Funciones cortas, sin *crons* para mantenerlas calientes; lo largo, a una cola o un contenedor.
+- [ ] Logs en `info`, con retención definida; trazas muestreadas; métricas sin alta cardinalidad.
+- [ ] Consultas arregladas antes de subir el tamaño de la base de datos.
+- [ ] Reglas de ciclo de vida en los *buckets*; limpieza de *snapshots*, volúmenes e imágenes viejas.
+- [ ] Etiquetas en todos los recursos; entornos efímeros que se borran al cerrar el PR.
+- [ ] Coste fijo conocido antes de añadir un servicio gestionado (NAT, balanceadores, Kafka, Kubernetes).
+- [ ] CI con `concurrency`/`cancel-in-progress`, filtros por rama y caché de dependencias.
+- [ ] SMS, emails, mapas e IA con límites por usuario, IP y país, caché y protección contra fraude.
+- [ ] Compromisos de uso para la carga estable, *spot* para lo interrumpible, ARM cuando se pueda.
+- [ ] Coste por unidad (cliente, pedido, petición) y coste estimado en los PR de infraestructura.
+- [ ] Entornos de pruebas pequeños y apagados fuera de horario.
+- [ ] Revisión mensual de la factura con responsable y alertas de anomalías.
+
 ## Despliegue y CI/CD
 Detalle en [despliegue-ci.md](despliegue-ci.md).
 
