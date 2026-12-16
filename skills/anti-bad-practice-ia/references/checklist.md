@@ -178,6 +178,24 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Diseño de APIs
+Detalle en [diseno-apis.md](diseno-apis.md).
+
+- [ ] Recursos en plural con métodos HTTP; ningún verbo en la ruta; `GET` nunca modifica.
+- [ ] Contrato OpenAPI (o esquema tRPC/GraphQL) con tipos generados, linter y detección de cambios incompatibles en CI.
+- [ ] Salida con campos elegidos (sin *hash*, *tokens* ni datos internos); entrada con lista permitida de campos (sin asignación masiva).
+- [ ] Convención única: sobre con paginación, fechas ISO 8601, dinero en céntimos, IDs grandes como cadena.
+- [ ] Listados con máximo del servidor, cursor en tablas grandes y orden o filtros de una lista permitida.
+- [ ] Límite de peticiones por usuario, IP y endpoint; tamaño máximo de cuerpo; GraphQL con límites de profundidad y coste.
+- [ ] Operaciones largas con `202` y tarea en cola.
+- [ ] `Cache-Control` explícito: `private, no-store` para lo personal.
+- [ ] El usuario sale de la sesión; cada consulta filtra por dueño; las acciones de administración comprueban el rol.
+- [ ] Cada *Server Action* o procedimiento tRPC comprueba sesión y permiso y valida sus argumentos.
+- [ ] Credenciales en cabeceras, nunca en la URL; cookies con `SameSite` y comprobación de `Origin`.
+- [ ] Sin rutas de depuración ni *introspection* abiertas en producción; versiones viejas retiradas con fecha.
+- [ ] Cambios incompatibles en una versión nueva con `Deprecation`/`Sunset`; `If-Match` e `Idempotency-Key` en las escrituras importantes.
+- [ ] Endpoints por caso de uso con la lógica de negocio en el servidor.
+
 ## Integraciones de terceros
 Detalle en [integraciones.md](integraciones.md).
 

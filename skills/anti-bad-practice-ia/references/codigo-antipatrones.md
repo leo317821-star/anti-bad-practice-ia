@@ -22,7 +22,7 @@ Backend, APIs, scripts, datos, tests y forma de trabajar con agentes. Cada antip
 | S4 | **Deserialización insegura** | `pickle.loads`, `yaml.load` sin `SafeLoader`, `unserialize()` |
 | S5 | **TLS desactivado** | `verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify: true` |
 | S6 | **Criptografía débil** para contraseñas o tokens | `md5`/`sha1` para contraseñas, `Math.random()` o `random` para tokens |
-| S7 | **Validación solo en el cliente** o ninguna | El endpoint usa `req.body` tal cual, sin esquema |
+| S7 | **Validación solo en el cliente** o ninguna (y el diseño de la API: [diseno-apis.md](diseno-apis.md), J1–J16) | El endpoint usa `req.body` tal cual, sin esquema |
 | S8 | **Autorización ausente** o solo en la interfaz (y con terceros —*webhooks*, OAuth, pagos—: [integraciones.md](integraciones.md), K1–K16) | El endpoint comprueba la sesión pero no **de quién es** el recurso (IDOR) |
 | S9 | **Configuración permisiva** | `CORS: *` con credenciales, `DEBUG=True` en producción, usuario de base de datos con todos los permisos |
 | S10 | **Datos sensibles en logs o en mensajes de error** | `console.log(user)`, `logger.info(f"token={token}")`, la traza completa devuelta al cliente |

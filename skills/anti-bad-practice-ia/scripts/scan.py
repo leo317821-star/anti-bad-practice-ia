@@ -14,6 +14,7 @@ Busca dos tipos de problemas:
   * Despliegue y CI/CD: códigos H* de references/despliegue-ci.md.
   * Integraciones de terceros (pagos, webhooks, OAuth, email, APIs): códigos K*
     de references/integraciones.md.
+  * Diseño de APIs: códigos J* de references/diseno-apis.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -2190,6 +2191,103 @@ def integ_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+ROUTE_DEF = r"""(?:\b(?:app|router|server|fastify|api|r)\.(get|post|put|patch|delete|all)\(\s*["'`]|@(?:app|router|bp|api)\.(get|post|put|patch|delete|route)\(\s*["']|@(Get|Post|Put|Patch|Delete)\(\s*["'])"""
+API_RULES = [
+    ("J1", "baja", "Verbo en la ruta de la API",
+     "Recursos en plural con métodos HTTP (GET /usuarios, DELETE /usuarios/{id})",
+     re.compile(ROUTE_DEF + r"""[^"'`]*/(?:get|create|update|delete|remove|add|fetch|list|edit|save)(?:[A-Z_-]\w*)?(?:["'`/?])""")),
+    ("J1", "media", "GET que borra o modifica (lo ejecutan precargadores y rastreadores)",
+     "DELETE / POST / PATCH; GET nunca cambia nada",
+     re.compile(r"""(?:\b(?:app|router|server|api|r)\.get\(\s*|@(?:app|router|bp|api)\.get\(\s*|@Get\(\s*)["'`][^"'`]*"""
+                r"""(?:delete|remove|borrar|eliminar|destroy|update|actualizar|logout|unsubscribe|cancel)""", re.I)),
+    ("J3", "media", "Serializador con todos los campos (fields = \"__all__\")",
+     "Campos elegidos a propósito; distintos según quién pide",
+     re.compile(r"""fields\s*=\s*["']__all__["']""")),
+    ("J3", "baja", "Se devuelve el resultado de la base de datos sin elegir campos",
+     "select / DTO / response_model con los campos que se pueden ver",
+     re.compile(r"""\b(?:res\.(?:json|send)|Response\.json|NextResponse\.json|return\s+Response\.json)\(\s*(?:await\s+)?"""
+                r"""(?:prisma|db|this\.prisma)\.\w+\.find(?:Many|Unique|First)\w*\(\s*(?:\)|\{\s*where\s*:[^}]*\}\s*\))""")),
+    ("J4", "alta", "Asignación masiva: el cuerpo de la petición va directo a la base de datos",
+     "Esquema de entrada con los campos permitidos; rol, saldo y dueño los decide el servidor",
+     re.compile(r"""\b(?:create|update|updateOne|updateMany|findByIdAndUpdate|findOneAndUpdate|insert|insertOne|upsert|build|"""
+                r"""forceFill|fill|update_attributes|assign_attributes)\(\s*(?:\{\s*(?:data|values)\s*:\s*)?(?:req\.body|request\.(?:json|data|form)|"""
+                r"""\$request->all\(\)|params)\s*[,)}]|data\s*:\s*(?:\{\s*\.\.\.)?req\.body\b|"""
+                r"""Object\.assign\(\s*\w+\s*,\s*req\.body\s*\)|\b[A-Z]\w*\(\s*\*\*\s*(?:request\.(?:json|data|form|get_json\(\))|data|payload|body)\s*\)|"""
+                r"""params\.permit!|\$guarded\s*=\s*\[\s*\]|\$request->all\(\)\s*\)""")),
+    ("J6", "media", "Límite de la petición sin tope del servidor",
+     "Math.min(limit, 100) (o el máximo que toque) y paginación por cursor",
+     re.compile(r"""\b(?:limit|take|per_page|page_size|pageSize|size)\s*[:=]\s*(?:Number|parseInt|int)\(\s*(?:req\.query|request\.args(?:\.get\()?|searchParams\.get\()"""
+                r"""|\b(?:limit|take)\s*[:=]\s*req\.query\.\w+|\.limit\(\s*(?:Number|parseInt|int)?\(?\s*(?:req\.query|request\.args)""")),
+    ("J6", "media", "Orden o campo de la consulta tomado de la petición",
+     "Lista permitida de campos de orden y filtro",
+     re.compile(r"""orderBy\s*:\s*\{\s*\[\s*(?:req\.query|query|searchParams)|\.sort\(\s*req\.query\.|order_by\(\s*request\.args|"""
+                r"""ORDER BY\s*["'`]?\s*\+\s*req\.|ORDER BY \$\{\s*req\.""", re.I)),
+    ("J7", "baja", "Tamaño máximo de cuerpo muy alto",
+     "Límite ajustado a lo que necesita cada ruta (las subidas, aparte y directas al almacenamiento)",
+     re.compile(r"""limit\s*:\s*["'](?:(?:1[1-9]|[2-9]\d|[1-9]\d{2,})mb|\d+gb)["']""", re.I)),
+    ("J10", "alta", "El usuario de la consulta sale de la petición, no de la sesión",
+     "Usa el usuario de la sesión (session.userId) y filtra por dueño",
+     re.compile(r"""\b(?:user_?[iI]d|owner_?[iI]d|account_?[iI]d|usuario_?[iI]d)\s*[:=]\s*(?:Number\(|parseInt\(|int\()?\s*"""
+                r"""(?:req\.(?:query|body|params)|request\.(?:args|json|form)(?:\.get\()?|searchParams\.get\()\s*\.?\[?["']?(?:user_?[iI]d|owner_?[iI]d|account_?[iI]d|usuario_?[iI]d|id)""")),
+    ("J12", "media", "Credencial en la URL (acaba en logs, historial y Referer)",
+     "Authorization: Bearer … en la cabecera",
+     re.compile(r"""[?&](?:api_?key|apikey|access_token|auth_token|token|secret|password)=(?:\$\{|["'`]\s*\+|\{|%s)""", re.I)),
+    ("J13", "media", "GraphQL introspection activada",
+     "Desactívala en producción (o tras autenticación)",
+     re.compile(r"""introspection\s*:\s*true""")),
+    ("J13", "baja", "Ruta de depuración o de pruebas",
+     "Elimínala o limítala a desarrollo",
+     re.compile(ROUTE_DEF.replace("(get|post|put|patch|delete|all)", "(?:get|post|put|patch|delete|all|use)").replace("(get|post|put|patch|delete|route)", "(?:get|post|put|patch|delete|route)").replace("(Get|Post|Put|Patch|Delete)", "(?:Get|Post|Put|Patch|Delete)")
+                + r"""/(?:api/)?(?:debug|_debug|test|tests|phpinfo|dev|seed|reset-db|resetdb)\b""")),
+]
+
+
+def api_checks(texts: dict[str, str]) -> list[dict]:
+    """Diseño de APIs (J*)."""
+    out = []
+    code = {p: t for p, t in texts.items()
+            if os.path.splitext(p)[1].lower() in (JS_EXTS | {".py", ".mts", ".cts", ".rb", ".php", ".go"})
+            and not TEST_FILE.search(p.replace("\\", "/"))}
+    for path, text in code.items():
+        for n, line in enumerate(text.splitlines(), 1):
+            if IGNORE_MARK in line:
+                continue
+            for rid, sev, msg, fix, pat in API_RULES:
+                m = pat.search(line)
+                if m:
+                    out.append(finding(path, n, rid, sev, msg, fix, m.group(0).strip()[:90]))
+        # J11: Server Actions que escriben sin comprobar la sesión
+        if re.match(r"""\s*(?://[^\n]*\n\s*)*["']use server["']""", text) or re.search(r"""^\s*["']use server["']\s*;?\s*$""", text, re.M):
+            for m in re.finditer(r"export\s+(?:default\s+)?async\s+function\s+(\w+)\s*\([^)]*\)[^{]*\{", text):
+                start = m.end()
+                depth, i = 1, start
+                while i < len(text) and depth:
+                    depth += {"{": 1, "}": -1}.get(text[i], 0)
+                    i += 1
+                body = text[start:i]
+                if re.search(r"\.(?:create|update|upsert|delete|deleteMany|updateMany|insert|createMany)\(|"
+                             r"\bdb\.(?:insert|update|delete)\(|\bsql`\s*(?:INSERT|UPDATE|DELETE)", body, re.I) and \
+                        not re.search(r"\b(?:auth|getServerSession|currentUser|getUser|getSession|requireUser|requireAuth|"
+                                      r"getCurrentUser|validateRequest|getKindeServerSession|verifySession|session)\b", body):
+                    out.append(finding(path, line_of(text, m.start()), "J11", "alta",
+                                       f"Server Action que escribe sin comprobar la sesión: {m.group(1)}",
+                                       "Comprueba sesión y permiso y valida los argumentos (es un endpoint público)",
+                                       m.group(0)[:80]))
+    # J7: sin límite de peticiones / GraphQL sin límites
+    joined = "\n".join(code.values())
+    if BACKEND_FW.search(joined) and not re.search(
+            r"rate.?limit|ratelimit|rate-limiter|RateLimiter|slowapi|throttl|express-slow-down|@upstash/ratelimit|"
+            r"limiter\.limit|django_ratelimit|rack-attack|Throttle", joined, re.I):
+        out.append(finding("(proyecto)", 0, "J7", "baja", "Backend sin límite de peticiones",
+                           "Límite por usuario, IP y endpoint (más estricto en login y registro), con 429 y Retry-After"))
+    if re.search(r"\b(?:ApolloServer|createYoga|graphqlHTTP|mercurius|GraphQLModule|strawberry\.Schema|graphene\.Schema)\b", joined) \
+            and not re.search(r"depthLimit|depth_limit|graphql-depth-limit|graphql-armor|costAnalysis|"
+                              r"query-complexity|createComplexityLimitRule|QueryDepthLimiter|MaxDepth|maxDepth", joined):
+        out.append(finding("(proyecto)", 0, "J7", "media", "GraphQL sin límite de profundidad ni de complejidad",
+                           "graphql-armor / depthLimit y análisis de coste; persisted queries"))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2234,6 +2332,7 @@ def main() -> int:
     findings.extend(obs_checks(texts))
     findings.extend(deploy_checks(texts))
     findings.extend(integ_checks(texts))
+    findings.extend(api_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
