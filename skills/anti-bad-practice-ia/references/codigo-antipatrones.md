@@ -132,4 +132,4 @@ Código que compila, pasa la revisión rápida y funciona en la demo, pero hace 
 | A1 | **Bucles de «mejora» sin revisión humana** | El agente reescribe su propio código N veces y nadie lo lee |
 | A2 | **Aceptar el código sin entenderlo** | Nadie del equipo sabe explicar cómo funciona |
 | A3 | **Decir que funciona sin haberlo ejecutado** | «Listo, debería funcionar» sin tests ni ejecución |
-| A4 | **Dar al agente más permisos de los necesarios** | Credenciales de producción, `--dangerously-skip-permissions` en un repo con secretos |
+| A4 | **Dar al agente más permisos de los necesarios** (A5–A20, en [agentes-ia.md](agentes-ia.md)) | Credenciales de producción, `--dangerously-skip-permissions` en un repo con secretos |

@@ -178,6 +178,23 @@ Detalle en [typescript-arquitectura.md](typescript-arquitectura.md).
 - [ ] Sin URLs de `localhost`, rutas ni claves escritas a mano por el código.
 - [ ] ESLint o Biome con reglas de TypeScript, React y accesibilidad; cada `eslint-disable` con regla y motivo.
 
+## Trabajar con agentes de IA
+Detalle en [agentes-ia.md](agentes-ia.md).
+
+- [ ] Un `AGENTS.md`/`CLAUDE.md` corto y al día (los demás apuntando a él) con comandos de tests, tipos y linter y lo que no se debe tocar.
+- [ ] Reglas, *skills*, comandos y servidores MCP de terceros revisados (sin caracteres invisibles) y con versión fija.
+- [ ] Tareas pequeñas con criterio de aceptación; plan antes del código en lo no trivial; una sesión por tarea.
+- [ ] Sin `bypassPermissions`, `Bash(*)` ni aprobación automática fuera de un contenedor desechable; lista prohibida para lo destructivo.
+- [ ] `.env`, credenciales y datos reales fuera del alcance del agente y del chat; entornos de desarrollo separados de producción.
+- [ ] *Tokens* de MCP desde variables de entorno y con el mínimo alcance; nunca contenido de desconocidos + datos privados + salida a la red.
+- [ ] Contenido externo tratado como datos; acciones con efectos confirmadas por una persona.
+- [ ] Criterios de aceptación y tests definidos por una persona; cambios en tests revisados aparte.
+- [ ] Diff completo revisado (tests, configuración, dependencias, CI, migraciones), no solo el resumen del agente.
+- [ ] Alcance limitado, rama o *worktree* por tarea y commits pequeños.
+- [ ] El agente abre PR y una persona aprueba; agentes en CI solo para colaboradores.
+- [ ] Productividad medida con datos, no por sensación; quien fusiona sabe explicar el código.
+- [ ] Varios agentes, en archivos o ramas distintos y con límites de gasto.
+
 ## Internacionalización
 Detalle en [internacionalizacion.md](internacionalizacion.md).
 

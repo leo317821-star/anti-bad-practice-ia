@@ -16,6 +16,8 @@ Busca dos tipos de problemas:
     de references/integraciones.md.
   * Diseño de APIs: códigos J* de references/diseno-apis.md.
   * Internacionalización: códigos U* de references/internacionalizacion.md.
+  * Trabajar con agentes de IA (instrucciones, permisos, MCP, CI): códigos A*
+    de references/agentes-ia.md.
   * Código en general: seguridad, dependencias, errores, tests y mantenibilidad
     (códigos S*, D*, R*, T*, M*, P* de references/codigo-antipatrones.md).
 
@@ -470,6 +472,20 @@ def is_dockerfile(name: str) -> bool:
         or name == "Containerfile"
 
 
+AGENT_INSTR = {"CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".windsurfrules", "copilot-instructions.md",
+               "CLAUDE.local.md"}
+
+
+def is_agent_file(path: str) -> bool:
+    """Archivos de configuración e instrucciones de agentes de IA."""
+    p = path.replace("\\", "/")
+    name = os.path.basename(p)
+    return name in AGENT_INSTR or name == "SKILL.md" or name.endswith(".mdc") \
+        or name in (".mcp.json", "mcp.json", "claude_desktop_config.json") \
+        or bool(re.search(r"(?:^|/)\.(?:claude|vscode|cursor|gemini|codex)/(?:settings(?:\.local)?\.json|config\.toml|"
+                          r"(?:commands|agents|rules|skills)/.+\.(?:md|mdc))$", p))
+
+
 def iter_files(paths: list[str]):
     for p in paths:
         if os.path.isfile(p):
@@ -479,7 +495,7 @@ def iter_files(paths: list[str]):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
                 if os.path.splitext(f)[1].lower() in EXTS or f in EXTRA_FILES or is_dockerfile(f) \
-                        or f.startswith(".env."):
+                        or f.startswith(".env.") or is_agent_file(os.path.join(root, f)):
                     yield os.path.join(root, f)
 
 
@@ -498,6 +514,8 @@ def scan_file(path: str) -> tuple[list[dict], str]:
             text = fh.read()
     except OSError:
         return [], ""
+    if is_agent_file(path) and os.path.splitext(path)[1].lower() in {".md", ".mdc", ""}:
+        return [], text  # texto para el agente: solo las comprobaciones A*
     out = []
     lines = text.splitlines()
     front = is_front(path)
@@ -2371,6 +2389,114 @@ def i18n_checks(texts: dict[str, str]) -> list[dict]:
     return out
 
 
+HIDDEN_CHARS = re.compile("[​-‏‪-‮⁠-⁤⁦-⁩﻿\U000e0000-\U000e007f]")
+AGENT_CLI_FLAGS = re.compile(r"--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|"  # anti-slop: ignore
+                             r"--permission-mode[= ]bypassPermissions|(?<![\w-])--yolo\b")  # anti-slop: ignore
+AGENT_IN_CI = re.compile(r"anthropics/claude-code-(?:base-)?action|openai/codex-action|run-gemini-cli|"
+                         r"\bclaude\s+-p\b|\bcodex\s+exec\b|\bgemini\s+-p\b|\baider\b|cursor-agent")
+
+
+def agents_checks(texts: dict[str, str]) -> list[dict]:
+    """Trabajar con agentes de IA (A*)."""
+    out = []
+    if not texts:
+        return out
+    norm = {p: p.replace("\\", "/") for p in texts}
+    names = {os.path.basename(p) for p in texts}
+    has_project = bool(names & {"package.json", "pyproject.toml", "requirements.txt", "go.mod", "Gemfile",
+                                "composer.json", "Cargo.toml", "pom.xml", "build.gradle"})
+    instr = {p: t for p, t in texts.items()
+             if os.path.basename(p) in AGENT_INSTR or norm[p].endswith(".mdc")}
+    # A5: sin instrucciones, demasiado largas o repartidas
+    if has_project and not instr:
+        out.append(finding("(proyecto)", 0, "A5", "baja", "Sin instrucciones para agentes (AGENTS.md / CLAUDE.md)",
+                           "AGENTS.md corto: cómo ejecutar tests, tipos y linter, convenciones y lo que no debe hacer"))
+    for p, t in instr.items():
+        n = len(t.splitlines())
+        if n > 500:
+            out.append(finding(p, 0, "A5", "baja", f"Instrucciones para el agente de {n} líneas",
+                               "Corto y concreto; lo detallado, en archivos enlazados que se leen cuando hacen falta"))
+    by_dir: dict[str, list[str]] = {}
+    for p in instr:
+        if os.path.basename(p) in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".windsurfrules"):
+            by_dir.setdefault(os.path.dirname(p), []).append(p)
+    for d, ps in by_dir.items():
+        if len(ps) > 1:
+            linked = any(any(os.path.basename(o) in texts[p] for o in ps if o != p) for p in ps)
+            if not linked:
+                out.append(finding(ps[0], 0, "A5", "baja",
+                                   "Varios archivos de instrucciones que no se enlazan: " + ", ".join(sorted(os.path.basename(x) for x in ps)),
+                                   "Una sola fuente (AGENTS.md) y los demás apuntando a ella (@AGENTS.md o un enlace)"))
+    # A6: caracteres invisibles en lo que lee el agente
+    for p, t in texts.items():
+        if not is_agent_file(p):
+            continue
+        for m in HIDDEN_CHARS.finditer(t):
+            if m.start() == 0 and m.group(0) == "﻿":
+                continue
+            out.append(finding(p, line_of(t, m.start()), "A6", "alta",
+                               f"Carácter Unicode invisible (U+{ord(m.group(0)):04X}) en un archivo que lee el agente",
+                               "Revísalo en un editor que muestre invisibles; puede esconder instrucciones"))
+            break
+    # A9/A10: configuración de permisos
+    settings = {p: t for p, t in texts.items()
+                if re.search(r"(?:^|/)\.(?:claude|vscode|cursor|gemini)/settings(?:\.local)?\.json$", norm[p])}
+    env_present = any(re.fullmatch(r"\.env(?:\.\w+)?", os.path.basename(p)) and not p.endswith((".example", ".sample", ".template"))
+                      for p in texts)
+    for p, t in settings.items():
+        for pat, sev, msg in (
+                (r"\"defaultMode\"\s*:\s*\"bypassPermissions\"", "alta", "Modo sin confirmaciones por defecto (bypassPermissions)"),
+                (r"\"Bash\(\*\)\"|\"Bash\"\s*[,\]]", "alta", "El agente puede ejecutar cualquier comando (Bash(*))"),
+                (r"\"chat\.tools\.(?:global\.)?autoApprove\"\s*:\s*true", "alta", "Aprobación automática de herramientas"),
+                (r"\"skipDangerousModePermissionPrompt\"\s*:\s*true", "media", "Se omite el aviso del modo peligroso")):
+            m = re.search(pat, t)
+            if m:
+                out.append(finding(p, line_of(t, m.start()), "A9", sev, msg,
+                                   "Lista permitida concreta, lista prohibida para lo destructivo; sin confirmaciones solo en un contenedor",
+                                   m.group(0)))
+        if "/.claude/" in "/" + norm[p] and env_present and not re.search(r"\.env", t):
+            out.append(finding(p, 0, "A10", "baja", "El agente puede leer los archivos .env",
+                               "permissions.deny: [\"Read(.env*)\", \"Read(**/.env*)\"] y las carpetas de credenciales"))
+    # A4: saltarse los permisos en scripts y CI
+    for p, t in texts.items():
+        if is_agent_file(p) and p.endswith((".md", ".mdc")):
+            continue
+        for n, line in enumerate(t.splitlines(), 1):
+            m = AGENT_CLI_FLAGS.search(line)
+            if m and IGNORE_MARK not in line:
+                out.append(finding(p, n, "A4", "media", "El agente se ejecuta sin confirmaciones",
+                                   "Solo en un entorno desechable, sin credenciales reales; si no, lista permitida concreta",
+                                   m.group(0)))
+    # A11: servidores MCP
+    for p, t in texts.items():
+        if os.path.basename(p) not in (".mcp.json", "mcp.json", "claude_desktop_config.json"):
+            continue
+        for m in re.finditer(r"\"(?:-y|--yes)\"\s*,\s*\"(@?[\w.-]+(?:/[\w.-]+)?)(@[\w.^~-]+)?\"", t):
+            if not m.group(2) or m.group(2) == "@latest":
+                out.append(finding(p, line_of(t, m.start()), "A11", "media", f"Servidor MCP sin versión fija: {m.group(1)}",
+                                   "Fija la versión (paquete@1.2.3) y usa servidores de fuentes conocidas", m.group(0)))
+        for m in re.finditer(r"\"(\w*(?:TOKEN|KEY|SECRET|PASSWORD|PAT)\w*)\"\s*:\s*\"(?!\$\{|\$\w|<|your|tu_|xxx)([^\"]{12,})\"", t):
+            out.append(finding(p, line_of(t, m.start()), "A11", "alta", f"Token escrito en la configuración MCP ({m.group(1)})",
+                               "Desde variables de entorno (${VAR}) y con el mínimo alcance", m.group(1)))
+    # A17: agentes en CI que cualquiera puede activar o que fusionan solos
+    for p, t in texts.items():
+        if "/.github/workflows/" not in "/" + norm[p] or not AGENT_IN_CI.search(t):
+            continue
+        m = re.search(r"allowed_non_write_users\s*:\s*[\"']?\*", t)
+        if m:
+            out.append(finding(p, line_of(t, m.start()), "A17", "alta", "Agente de IA en CI que cualquiera puede activar",
+                               "Solo colaboradores con permiso de escritura", m.group(0)))
+        elif re.search(r"\b(?:issue_comment|issues|pull_request_target|discussion_comment)\b", t) and \
+                not re.search(r"author_association|anthropics/claude-code|openai/codex-action|run-gemini-cli", t):
+            out.append(finding(p, 0, "A17", "media", "Agente de IA en CI activado por comentarios o issues sin comprobar el autor",
+                               "Comprueba github.event.comment.author_association (OWNER/MEMBER/COLLABORATOR)"))
+        m = re.search(r"gh\s+pr\s+merge\b[^\n]*--(?:auto|admin)\b|\bgh\s+pr\s+merge\b", t)
+        if m:
+            out.append(finding(p, line_of(t, m.start()), "A17", "media", "Un workflow con agente de IA fusiona PRs",
+                               "El agente abre PR; una persona aprueba (protección de rama)", m.group(0)))
+    return out
+
+
 def dead_code_checks(texts: dict[str, str]) -> list[dict]:
     count = word_counter(texts)
     out = []
@@ -2417,6 +2543,7 @@ def main() -> int:
     findings.extend(integ_checks(texts))
     findings.extend(api_checks(texts))
     findings.extend(i18n_checks(texts))
+    findings.extend(agents_checks(texts))
     findings.extend(lockfile_checks(list(texts)))
     seen, unique = set(), []
     for x in findings:  # sin duplicados (S1: un solo aviso de secreto por línea)
